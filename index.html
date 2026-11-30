@@ -830,8 +830,8 @@ $('#metaFields').addEventListener('click', e => {
 });
 const SCALES = [200, 400];   // 業務固定 1:200，放不下才改 1:400
 const MM_PER_PX = 25.4 / 96;
-// 右欄方格圖面固定 15 × 15 cm（15 個 1 cm 大格），下方再加比例尺；不可超過 .sheet 右欄（約 202 × 180 mm）
-const PRINT_W = 150, PRINT_H = 150 + BAR_H * MM_PER_PX;
+// 右欄方格圖面固定 19 × 15 cm（寬 19、高 15 個 1 cm 大格），下方再加比例尺；不可超過 .sheet 右欄（約 200 × 178 mm）
+const PRINT_W = 190, PRINT_H = 150 + BAR_H * MM_PER_PX;
 function buildPrint() {
   const b = drawingBounds();
   if (!b) return false;
@@ -841,7 +841,7 @@ function buildPrint() {
   // 圖面範圍擴大到填滿右欄（方格紙滿版），圖形置中
   const wm = PRINT_W * N / 1000, hm = (PRINT_H - BAR_H * MM_PER_PX) * N / 1000;
   const g = N / 100;                  // 紙上一大格固定 1 cm：1:200 → 2 m，1:400 → 4 m
-  // 起點對齊大格，方格剛好 15 × 15 個完整大格
+  // 起點對齊大格，方格剛好是完整大格
   const x0 = Math.round(((b.minX + b.maxX) / 2 - wm / 2) / g) * g, y0 = Math.round(((b.minY + b.maxY) / 2 - hm / 2) / g) * g;
   const bb = { minX: x0, maxX: x0 + wm, minY: y0, maxY: y0 + hm };
   const taxNo = esc((doc.meta || {}).taxNo || '');
