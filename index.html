@@ -217,7 +217,7 @@ let doc = { shapes: [], texts: [], nextId: 1 };
 let view = { s: BASE * 0.4, tx: RULER + 30, ty: RULER + 30 };   // 開啟與 ⟳ 時由 fitView() 改為整張圖面置中
 // 圖面（紙張）固定 19 × 17 個大格，列印時每大格 1 cm；比例 1:N 時一大格 = N/100 m，圖面座標 (0,0) 起算
 const PAPER_C = 19, PAPER_R = 17;
-const SCALES = [200, 300, 400];
+const SCALES = [200, 300, 400, 500, 600, 700, 800];
 const scaleN = () => (doc.meta || {}).scale || 200;
 const cell = () => scaleN() / 100;
 const paper = () => ({ w: PAPER_C * cell(), h: PAPER_R * cell() });
