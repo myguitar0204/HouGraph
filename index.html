@@ -142,7 +142,9 @@ input,select{font:inherit;font-size:15px;padding:7px 9px;border:1px solid var(--
       <button class="btn tb" id="zoomIn" title="放大">+</button>
       <button class="btn tb" id="zoomReset" title="重設檢視">⟳</button>
       <button class="btn" id="undoBtn" title="復原 (Ctrl+Z)">↶ 復原</button>
-      <span class="hint" style="margin:0 0 0 8px">滾輪縮放・拖曳空白處平移・Delete 刪除選取・方格 1 格 = 1 m</span>
+      <label style="flex-direction:row;align-items:center;gap:6px;margin-left:8px;white-space:nowrap">列印比例<select id="scaleSel" style="width:auto;padding:4px 6px"></select></label>
+      <span class="hint" id="gridHint" style="margin:0 0 0 8px"></span>
+      <span class="err" id="outWarn" style="margin:0 0 0 8px"></span>
     </div>
     <div id="stage"><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg><div id="drawHint" hidden></div><div id="popup" class="card" hidden></div></div>
   </main>
@@ -210,8 +212,13 @@ function validate(type, p) {
 
 // ---- 狀態 ----
 let doc = { shapes: [], texts: [], nextId: 1 };
-const DEFAULT_S = BASE * 0.4;   // 開啟與重設時的縮放（40%）
-let view = { s: DEFAULT_S, tx: RULER + 30, ty: RULER + 30 };
+let view = { s: BASE * 0.4, tx: RULER + 30, ty: RULER + 30 };   // 開啟與 ⟳ 時由 fitView() 改為整張圖面置中
+// 圖面（紙張）固定 19 × 15 個大格，列印時每大格 1 cm；比例 1:N 時一大格 = N/100 m，圖面座標 (0,0) 起算
+const PAPER_C = 19, PAPER_R = 15;
+const SCALES = [200, 300, 400];
+const scaleN = () => (doc.meta || {}).scale || 200;
+const cell = () => scaleN() / 100;
+const paper = () => ({ w: PAPER_C * cell(), h: PAPER_R * cell() });
 let selected = null;        // {kind:'shape'|'text', id}
 let curType = 'rect';
 let lastFloor = '';
@@ -338,15 +345,48 @@ function rulersSVG(W, H) {
     + `<rect width="${RULER}" height="${RULER}" fill="#e2e8f0"/><text x="4" y="15" font-size="10">m</text></g>`;
 }
 
+// 物件外框 (m)；文字以字數估寬，與 placePopup 相同
+function objBox(o, kind) {
+  if (kind === 'text') { const hw = o.text.length * o.size * 0.3; return { minX: o.x - hw, maxX: o.x + hw, minY: o.y - o.size / 2, maxY: o.y + o.size / 2 }; }
+  const P = geom(o).pts, xs = P.map(q => q[0]), ys = P.map(q => q[1]);
+  return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+}
+// 把物件推回圖面內（比圖面大時對齊左上）
+function clampIn(o, kind) {
+  const b = objBox(o, kind), { w, h } = paper();
+  o.x = +(o.x + (b.minX < 0 ? -b.minX : b.maxX > w ? w - b.maxX : 0)).toFixed(2);
+  o.y = +(o.y + (b.minY < 0 ? -b.minY : b.maxY > h ? h - b.maxY : 0)).toFixed(2);
+}
+const isOut = b => { const { w, h } = paper(), e = 1e-6; return b.minX < -e || b.minY < -e || b.maxX > w + e || b.maxY > h + e; };
+// 平移限制：圖面比畫面小時不可移出畫面，比畫面大時最多捲到邊緣
+function clampView(W, H) {
+  const { w, h } = paper(), m = 20, cl = (v, a, b) => Math.min(Math.max(v, Math.min(a, b)), Math.max(a, b));
+  view.tx = cl(view.tx, RULER + m, W - m - w * view.s);
+  view.ty = cl(view.ty, RULER + m, H - m - h * view.s);
+}
+function fitView() {
+  const aw = stage.clientWidth - RULER - 40, ah = stage.clientHeight - RULER - 40, { w, h } = paper();
+  const s = Math.max(BASE * 0.1, Math.min(aw / w, ah / h));
+  view = { s, tx: RULER + 20 + (aw - w * s) / 2, ty: RULER + 20 + (ah - h * s) / 2 };
+}
+
 const svg = $('#svg'), stage = $('#stage');
 function render() {
-  const W = stage.clientWidth, H = stage.clientHeight, { s, tx, ty } = view;
+  const W = stage.clientWidth, H = stage.clientHeight;
+  clampView(W, H);
+  const { s, tx, ty } = view, { w: pw, h: ph } = paper();
   const x0 = -tx / s, y0 = -ty / s;
-  svg.innerHTML = `<defs>${gridDefs(s, 'g')}</defs>`
+  svg.innerHTML = `<defs>${gridDefs(s, 'g', cell())}</defs>`
     + `<g transform="translate(${tx},${ty}) scale(${s})" font-family="Microsoft JhengHei,Noto Sans TC,sans-serif">`
-    + `<rect x="${x0}" y="${y0}" width="${W / s}" height="${H / s}" fill="url(#g)"/>${contentSVG(true)}${editOverlaySVG()}${drawOverlaySVG()}</g>`
+    + `<rect x="${x0}" y="${y0}" width="${W / s}" height="${H / s}" fill="#e5e7eb"/>`
+    + `<rect width="${pw}" height="${ph}" fill="#fff"/><rect width="${pw}" height="${ph}" fill="url(#g)" stroke="#7aa33a" stroke-width="2" ${NS}/>`
+    + `${contentSVG(true)}${editOverlaySVG()}${drawOverlaySVG()}</g>`
     + rulersSVG(W, H) + scaleBarSVG(W - 12, RULER + 12, s, true);
   $('#zoomPct').textContent = Math.round(s / BASE * 100) + '%';
+  $('#scaleSel').value = scaleN();
+  $('#gridHint').textContent = `一大格 ${fmt(cell())} m（紙上 1 cm）・圖面 ${fmt(pw)} × ${fmt(ph)} m`;
+  const out = doc.shapes.filter(o => isOut(objBox(o, 'shape'))).length + doc.texts.filter(o => isOut(objBox(o, 'text'))).length;
+  $('#outWarn').textContent = out ? `⚠ ${out} 個物件超出圖面，列印會被裁切` : '';
   renderAreas(); placePopup();
 }
 // 參數窗放在圖形右側，超出畫布則改放左側
@@ -436,6 +476,7 @@ $('#addBtn').addEventListener('click', () => {
   const c = viewCenter();
   if (floor) lastFloor = floor;
   const sh = { id: doc.nextId++, type: curType, params, label, floor, fh, struct, x: c.x, y: c.y, rot: 0 };
+  clampIn(sh, 'shape');
   doc.shapes.push(sh); select({ kind: 'shape', id: sh.id }); save();
 });
 $('#txtBtn').addEventListener('click', () => {
@@ -443,6 +484,7 @@ $('#txtBtn').addEventListener('click', () => {
   $('#txtErr').textContent = !text ? '請輸入文字' : !(size > 0) ? '字高必須大於 0' : '';
   if ($('#txtErr').textContent) return;
   const c = viewCenter(), t = { id: doc.nextId++, text, size, x: c.x, y: c.y };
+  clampIn(t, 'text');
   doc.texts.push(t); select({ kind: 'text', id: t.id }); save();
 });
 
@@ -488,6 +530,7 @@ function renderProps() {
     $('#vtxBtn').onclick = () => { popup = null; editing = o.id; activeV = null; renderProps(); updateDrawHint(); render(); };
     $('#dupBtn').onclick = () => {
       const c = { ...structuredClone(o), id: doc.nextId++, x: o.x + 1, y: o.y + 1 };
+      clampIn(c, 'shape');
       doc.shapes.push(c); select({ kind: 'shape', id: c.id }); save();
     };
   } else {
@@ -544,7 +587,8 @@ function updateDrawHint() {
 }
 function drawPoint(e) {
   const w = toWorld(e), last = drawing.pts[drawing.pts.length - 1];
-  let x = snap(w.x), y = snap(w.y);
+  const { w: pw, h: ph } = paper();
+  let x = Math.min(pw, Math.max(0, snap(w.x))), y = Math.min(ph, Math.max(0, snap(w.y)));   // 頂點限制在圖面內
   if (e.shiftKey && last) { if (Math.abs(x - last[0]) > Math.abs(y - last[1])) y = last[1]; else x = last[0]; }
   return [x, y];
 }
@@ -631,7 +675,7 @@ svg.addEventListener('pointerdown', e => {
       return;
     }
     if (!selected || selected.kind !== sel.kind || selected.id !== sel.id) select(sel);
-    drag = { mode: 'move', o, sx: w.x, sy: w.y, ox: o.x, oy: o.y, moved: false };
+    drag = { mode: 'move', o, kind: sel.kind, sx: w.x, sy: w.y, ox: o.x, oy: o.y, moved: false };
   } else if (e.button === 0 || e.button === 1) {
     if (e.button === 0 && selected) select(null);
     drag = { mode: 'pan', px: e.clientX, py: e.clientY, tx: view.tx, ty: view.ty };
@@ -646,6 +690,7 @@ svg.addEventListener('pointermove', e => {
   if (drag.mode === 'move') {
     const w = toWorld(e);
     drag.o.x = snap(drag.ox + w.x - drag.sx); drag.o.y = snap(drag.oy + w.y - drag.sy); drag.moved = true;
+    clampIn(drag.o, drag.kind);                 // 不可拖出圖面
   } else if (drag.mode === 'vertex' && drag.sc) {
     // 縮放倍率 = 滑鼠在「錨點→原頂點」方向上的投影比例
     const w = toWorld(e), sh = drag.sh, { params, ia, a, v } = drag.sc, dx = v[0] - a[0], dy = v[1] - a[1];
@@ -692,7 +737,9 @@ svg.addEventListener('wheel', e => {
 $('#zoomIn').onclick = () => zoomAt(1.2, stage.clientWidth / 2, stage.clientHeight / 2);
 $('#zoomOut').onclick = () => zoomAt(1 / 1.2, stage.clientWidth / 2, stage.clientHeight / 2);
 $('#undoBtn').onclick = undo;
-$('#zoomReset').onclick =() => { view = { s: DEFAULT_S, tx: RULER + 30, ty: RULER + 30 }; render(); };
+$('#zoomReset').onclick = () => { fitView(); render(); };
+$('#scaleSel').innerHTML = SCALES.map(n => `<option value="${n}">1:${n}</option>`).join('');
+$('#scaleSel').onchange = e => { doc.meta = { ...doc.meta, scale: +e.target.value }; fitView(); render(); save(); };
 
 document.addEventListener('keydown', e => {
   if (/INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
@@ -710,7 +757,7 @@ document.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v' && clip) {   // 每次貼上往右下錯開 1 m
     e.preventDefault();
     const o = JSON.parse(clip.json); clip.n++;
-    o.id = doc.nextId++; o.x = +(o.x + clip.n).toFixed(2); o.y = +(o.y + clip.n).toFixed(2);
+    o.id = doc.nextId++; o.x = +(o.x + clip.n).toFixed(2); o.y = +(o.y + clip.n).toFixed(2); clampIn(o, clip.kind);
     (clip.kind === 'shape' ? doc.shapes : doc.texts).push(o);
     select({ kind: clip.kind, id: o.id }); save();
     return;
@@ -776,15 +823,17 @@ function drawingBounds() {
 const BAR_H = 70;           // 圖面下方留給比例尺的高度 (px)
 function drawingSVG(b, s, gid, g) {
   const W = (b.maxX - b.minX) * s, H = (b.maxY - b.minY) * s + BAR_H;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><defs>${gridDefs(s, gid, g)}</defs><rect width="${W}" height="${H}" fill="#fff"/>`
+  const bw = b.maxX - b.minX, bh = b.maxY - b.minY;   // 內容裁切在圖面內，不壓到下方比例尺
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><defs>${gridDefs(s, gid, g)}`
+    + `<clipPath id="${gid}c"><rect x="${b.minX}" y="${b.minY}" width="${bw}" height="${bh}"/></clipPath></defs><rect width="${W}" height="${H}" fill="#fff"/>`
     + `<g transform="translate(${-b.minX * s},${-b.minY * s}) scale(${s})" font-family="Microsoft JhengHei,Noto Sans TC,sans-serif">`
-    + `<rect x="${b.minX}" y="${b.minY}" width="${W / s}" height="${H / s}" fill="url(#${gid})"/>${contentSVG(false)}</g>`
+    + `<rect x="${b.minX}" y="${b.minY}" width="${bw}" height="${bh}" fill="url(#${gid})"/><g clip-path="url(#${gid}c)">${contentSVG(false)}</g></g>`
     + scaleBarSVG(12, H - 66, s) + `</svg>`;
 }
 $('#pngBtn').onclick = () => {
   const b = drawingBounds();
   if (!b) { alert('畫布是空的'); return; }
-  const s = 60, W = (b.maxX - b.minX) * s, H = (b.maxY - b.minY) * s + BAR_H, str = drawingSVG(b, s, 'gx');
+  const s = 60, W = (b.maxX - b.minX) * s, H = (b.maxY - b.minY) * s + BAR_H, str = drawingSVG(b, s, 'gx', cell());
   const img = new Image();
   img.onload = () => {
     const c = document.createElement('canvas'); c.width = W; c.height = H;
@@ -828,29 +877,20 @@ $('#metaFields').addEventListener('click', e => {
   if (b.id === 'adjAdd') cols.push({ name: '', checks: [] }); else cols.splice(+b.dataset.adjdel, 1);
   doc.meta = { ...doc.meta, adjCols: cols }; renderMeta(); save();
 });
-const SCALES = [200, 300, 400];   // 業務固定 1:200，放不下依序改 1:300、1:400
 const MM_PER_PX = 25.4 / 96;
-// 右欄方格圖面固定 19 × 15 cm（寬 19、高 15 個 1 cm 大格），下方再加比例尺；不可超過 .sheet 右欄（約 200 × 178 mm）
-const PRINT_W = 190, PRINT_H = 150 + BAR_H * MM_PER_PX;
+// 列印＝畫布上的圖面原樣輸出：使用者選的比例 1:N，圖面 19 × 15 cm（下方再加比例尺），不可超過 .sheet 右欄（約 200 × 178 mm）
 function buildPrint() {
-  const b = drawingBounds();
-  if (!b) return false;
-  const N = SCALES.find(n => (b.maxX - b.minX) * 1000 / n <= PRINT_W
-    && (b.maxY - b.minY) * 1000 / n + BAR_H * MM_PER_PX <= PRINT_H) || SCALES[SCALES.length - 1];
+  if (!doc.shapes.length && !doc.texts.length) return false;
+  const N = scaleN(), { w, h } = paper();
   const s = 1000 / N / MM_PER_PX;     // 每公尺的 CSS px，使列印尺寸符合 1:N
-  // 圖面範圍擴大到填滿右欄（方格紙滿版），圖形置中
-  const wm = PRINT_W * N / 1000, hm = (PRINT_H - BAR_H * MM_PER_PX) * N / 1000;
-  const g = N / 100;                  // 紙上一大格固定 1 cm：1:200 → 2 m，1:300 → 3 m，1:400 → 4 m
-  // 起點對齊大格，方格剛好是完整大格
-  const x0 = Math.round(((b.minX + b.maxX) / 2 - wm / 2) / g) * g, y0 = Math.round(((b.minY + b.maxY) / 2 - hm / 2) / g) * g;
-  const bb = { minX: x0, maxX: x0 + wm, minY: y0, maxY: y0 + hm };
+  const bb = { minX: 0, minY: 0, maxX: w, maxY: h };
   const taxNo = esc((doc.meta || {}).taxNo || '');
   $('#print').innerHTML = `<div class="sheet">`
     + `<div class="sh ptax">稅籍編號：${taxNo}</div>`
     + `<div class="sh st">房屋平面圖</div>`
     + `<div class="sl"><div class="calc">${calcLinesHTML()}</div>`
     + `<div class="padj-t">符合作業要點＿＿條第＿＿點加減項目</div>${adjPrintHTML()}</div>`
-    + `<div class="sd">${drawingSVG(bb, s, 'gp', g)}</div></div>`;
+    + `<div class="sd">${drawingSVG(bb, s, 'gp', cell())}</div></div>`;
   return true;
 }
 // 列印左欄計算式：每個卡序一列，列出該卡序各圖形的算式與合計面積
@@ -893,6 +933,7 @@ $('#undoBtn').disabled = true;
 renderMeta();
 renderTemplates();
 renderProps();
+fitView();
 render();
 </script>
 </body>

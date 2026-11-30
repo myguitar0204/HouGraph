@@ -15,6 +15,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   ```
   uv run python -m http.server 8765
   ```
+- 也可以不起伺服器：用 Python Playwright（`uv run --with playwright python -I -X utf8 <腳本>`）直接開 `file:///C:/.../index.html`。頁面頂層的 `doc`、`view`、`render()` 等可在 `page.evaluate` 內直接存取。
 - 沒有自動化測試，靠 Playwright 驗證。注意：
   - 用 `dispatchEvent(new PointerEvent(...))` 模擬拖曳會因 `setPointerCapture` 找不到 active pointer 而失敗，拖曳要用 `page.mouse`。
   - 目標元素必須在 viewport 內，滑鼠事件才會命中。
@@ -23,7 +24,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 架構重點
 
-**座標系**：文件內容一律用公尺（世界座標，y 軸朝下）。畫面轉換由 `view = {s, tx, ty}` 決定，`s` 是每公尺的像素數，`BASE = 40` 代表 100%；開啟與 ↺ 重設時用 `DEFAULT_S`（40%）。拖曳以 0.1 m 吸附（`snap`）。
+**座標系**：文件內容一律用公尺（世界座標，y 軸朝下）。畫面轉換由 `view = {s, tx, ty}` 決定，`s` 是每公尺的像素數，`BASE = 40` 代表 100%；開啟與 ⟳ 重設時由 `fitView()` 讓整張圖面置中填滿畫布。拖曳以 0.1 m 吸附（`snap`）。
+
+**固定圖面**（`fixed-canvas` 分支）：畫布不是無限延伸，而是一張固定的紙 `paper()`＝寬 `PAPER_C`（19）× 高 `PAPER_R`（15）個大格，從世界座標 (0,0) 起算。使用者在工具列選列印比例 1:N（`SCALES`，存在 `doc.meta.scale`，預設 200），一大格 `cell()` = N/100 m，所以改比例會改變圖面代表的實際公尺數，紙上大小不變。
+- 新增、複製、貼上、拖曳物件時由 `clampIn()` 推回圖面內；不規則形的頂點也限制在圖面內。頂點編輯與改比例不會自動搬移物件，超出時工具列 `#outWarn` 顯示警告。
+- `clampView()` 在每次 `render()` 時限制平移，圖面不會被拖離畫面。
 
 **圖形登錄表 `SHAPES`**：每種圖形定義 `fields`（輸入欄位，`[key, 顯示名稱, 預設值]`；顯示名稱可改，key 不可改，否則舊存檔讀不到）、`pts(p)`（頂點）、`dims(p)`（尺寸標示 `[起點, 終點, 數值]`）。
 - 頂點必須是**畫面上的順時針**（shoelace 和為正）。`dimSVG()` 只畫數字（不畫尺寸線），放在行進方向的左手法線 `(dy, -dx)` 側，外推距離依文字半寬／半高計算；只有順時針時才會在圖形外側。不規則形（`poly`）完成繪製時，若方向相反會反轉。
@@ -63,9 +68,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **同一份繪圖碼三處共用**：`contentSVG()` 同時供畫面、PNG 匯出（`drawingSVG(b, 60, 'gx')`）和 A4 列印（`buildPrint()`）使用。
 - `gridDefs(s, id)` 的 pattern id 在同一份 HTML 內必須唯一：畫面用 `g`，列印用 `gp`。
-- 列印版面依紙本房屋平面圖表單（範例掃描檔轉了 90°）轉正為 **A4 橫向**：`.sheet` 是 CSS grid，左欄標題列印稅籍編號（取代範例的「使用情形變更紀錄」），下方放 `calcLinesHTML()` 算式（每個卡序一列：`卡序：算式 + 算式 = 面積`，矩形為長×寬）（`FORMULA` 依圖形型別，不規則形只列面積）與 `adjPrintHTML()` 加減項目表，右欄是「房屋平面圖」標題與圖面。方格圖面固定寬 19 × 高 15 cm（`PRINT_W` 190 mm，`PRINT_H` 為 150 mm 加比例尺高度），置中於右欄；改 `.sheet` 尺寸時要確認右欄仍放得下。
-- 方格（`gridDefs(s, id, g)`）一大格 `g` 公尺、分 5 小格，預設 2 m（畫面、PNG）。列印時 `g = N / 100`，讓紙上一大格永遠是 1 cm（1:200 → 2 m，1:300 → 3 m，1:400 → 4 m），圖面起點對齊大格，剛好 19 × 15 格。
-- 列印比例固定 1:200，放不進 `PRINT_W × PRINT_H`（mm）依序改 1:300、1:400（`SCALES`；超過 1:400 仍用 1:400，圖會超出），再用 `MM_PER_PX = 25.4/96` 換算成 CSS px。實際列印時縮放必須選 100%，比例尺才準確。
+- 列印版面依紙本房屋平面圖表單（範例掃描檔轉了 90°）轉正為 **A4 橫向**：`.sheet` 是 CSS grid，左欄標題列印稅籍編號（取代範例的「使用情形變更紀錄」），下方放 `calcLinesHTML()` 算式（每個卡序一列：`卡序：算式 + 算式 = 面積`，矩形為長×寬）（`FORMULA` 依圖形型別，不規則形只列面積）與 `adjPrintHTML()` 加減項目表，右欄是「房屋平面圖」標題與圖面。列印＝畫布上的圖面原樣輸出：依使用者選的比例印出整張 19 × 15 cm 圖面（下方加比例尺），置中於右欄；超出圖面的內容由 `clipPath` 裁掉。改 `.sheet` 尺寸時要確認右欄仍放得下。
+- 方格（`gridDefs(s, id, g)`）一大格 `g` 公尺、分 5 小格，畫面、PNG、列印都傳 `cell()`，紙上一大格永遠是 1 cm（1:200 → 2 m，1:300 → 3 m，1:400 → 4 m）。
+- 每公尺的 CSS px 為 `1000 / N / MM_PER_PX`（`MM_PER_PX = 25.4/96`）。實際列印時縮放必須選 100%，比例尺才準確。
 
 **面積分組**：`areaGroups()` 先依 `floor` 分組（`floor` 欄位在畫面上叫「卡序」，程式內名稱沿用 `floor` 以相容舊存檔），以數字感知排序（1F < 2F < 10F）。`areaGroups()` 內部仍依 `label` 細分 `rows`，但面積表與列印算式都是**每個卡序一列**，不顯示標籤。
 
