@@ -72,6 +72,7 @@ input,select{font:inherit;font-size:15px;padding:7px 9px;border:1px solid var(--
   .sh{display:flex;align-items:center;justify-content:center;letter-spacing:.4em;color:#4d7a1f;font-size:14px}
   .st{position:relative;font-size:22px;letter-spacing:.8em}
   .ptax{letter-spacing:0;color:#000;font-size:13px}
+  .pbar{position:absolute;right:3mm;top:50%;transform:translateY(-50%);display:flex;align-items:center;gap:2mm;letter-spacing:0;font-size:11px;color:#1e3050}
   .sl{display:flex;flex-direction:column;padding:2mm}
   .calc{flex:1;overflow:hidden;line-height:1.6}
   .calc .pt{font-weight:bold;border-top:1px solid #7aa33a;margin-top:1mm;padding-top:1mm}
@@ -144,7 +145,7 @@ input,select{font:inherit;font-size:15px;padding:7px 9px;border:1px solid var(--
       <button class="btn" id="undoBtn" title="復原 (Ctrl+Z)">↶ 復原</button>
       <label style="flex-direction:row;align-items:center;gap:6px;margin-left:8px;white-space:nowrap">列印比例<select id="scaleSel" style="width:auto;padding:4px 6px"></select></label>
       <span class="hint" id="gridHint" style="margin:0 0 0 8px"></span>
-      <span class="hint" style="margin:0 0 0 12px;white-space:nowrap">比例尺</span><svg id="barSvg" height="28" style="flex:0 0 auto"></svg>
+      <span class="hint" style="margin:0 0 0 12px;white-space:nowrap">比例尺</span><span id="barBox" style="display:flex"></span>
       <span class="err" id="outWarn" style="margin:0 0 0 8px"></span>
     </div>
     <div id="stage"><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg><div id="drawHint" hidden></div><div id="popup" class="card" hidden></div></div>
@@ -214,8 +215,8 @@ function validate(type, p) {
 // ---- 狀態 ----
 let doc = { shapes: [], texts: [], nextId: 1 };
 let view = { s: BASE * 0.4, tx: RULER + 30, ty: RULER + 30 };   // 開啟與 ⟳ 時由 fitView() 改為整張圖面置中
-// 圖面（紙張）固定 19 × 15 個大格，列印時每大格 1 cm；比例 1:N 時一大格 = N/100 m，圖面座標 (0,0) 起算
-const PAPER_C = 19, PAPER_R = 15;
+// 圖面（紙張）固定 19 × 17 個大格，列印時每大格 1 cm；比例 1:N 時一大格 = N/100 m，圖面座標 (0,0) 起算
+const PAPER_C = 19, PAPER_R = 17;
 const SCALES = [200, 300, 400];
 const scaleN = () => (doc.meta || {}).scale || 200;
 const cell = () => scaleN() / 100;
@@ -323,6 +324,14 @@ function scaleBarSVG(x, y, s, alignRight) {   // alignRight：x 為右緣
     + `<text x="${x + 10}" y="${y + 16}" font-size="12" fill="#1e3050">比例尺</text>${bars}`
     + lab(0, '0') + lab(w / 2, fmt(L / 2)) + lab(w, fmt(L) + ' m') + `</g>`;
 }
+// 單行小比例尺（工具列與列印標題列共用），s 為每公尺 px
+function miniBarSVG(s) {
+  const L = NICE.find(n => n * s >= 80) || 100, bw = L * s, seg = bw / 4;
+  let bars = '';
+  for (let i = 0; i < 4; i++) bars += `<rect x="${6 + i * seg}" y="3" width="${seg}" height="6" fill="${i % 2 ? '#fff' : '#1e3050'}" stroke="#1e3050"/>`;
+  const lab = (dx, t) => `<text x="${6 + dx}" y="24" font-size="11" text-anchor="middle" fill="#1e3050">${t}</text>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${bw + 30}" height="28" font-family="sans-serif">${bars}${lab(0, '0')}${lab(bw / 2, fmt(L / 2))}${lab(bw, fmt(L) + ' m')}</svg>`;
+}
 function rulersSVG(W, H) {
   const { s, tx, ty } = view;
   const step = NICE.find(n => n * s >= 50) || 100, minor = step / 5;
@@ -349,8 +358,8 @@ function rulersSVG(W, H) {
 // 物件外框 (m)；文字以字數估寬，與 placePopup 相同
 function objBox(o, kind) {
   if (kind === 'text') { const hw = o.text.length * o.size * 0.3; return { minX: o.x - hw, maxX: o.x + hw, minY: o.y - o.size / 2, maxY: o.y + o.size / 2 }; }
-  const P = geom(o).pts, xs = P.map(q => q[0]), ys = P.map(q => q[1]);
-  return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+  const P = geom(o).pts, xs = P.map(q => q[0]), ys = P.map(q => q[1]), d = 1.2;   // d：外側尺寸數字佔用的寬度，避免貼邊時被裁掉
+  return { minX: Math.min(...xs) - d, maxX: Math.max(...xs) + d, minY: Math.min(...ys) - d, maxY: Math.max(...ys) + d };
 }
 // 把物件推回圖面內（比圖面大時對齊左上）
 function clampIn(o, kind) {
@@ -383,13 +392,7 @@ function render() {
     + `<rect width="${pw}" height="${ph}" fill="#fff"/><rect width="${pw}" height="${ph}" fill="url(#g)" stroke="#7aa33a" stroke-width="2" ${NS}/>`
     + `${contentSVG(true)}${editOverlaySVG()}${drawOverlaySVG()}</g>`
     + rulersSVG(W, H);
-  // 畫面比例尺放在工具列「圖面 xx × xx m」右邊，不壓到畫布
-  const L = NICE.find(n => n * s >= 80) || 100, bw = L * s, seg = bw / 4;
-  let bars = '';
-  for (let i = 0; i < 4; i++) bars += `<rect x="${6 + i * seg}" y="3" width="${seg}" height="6" fill="${i % 2 ? '#fff' : '#1e3050'}" stroke="#1e3050"/>`;
-  const lab = (dx, t) => `<text x="${6 + dx}" y="24" font-size="11" text-anchor="middle" fill="#1e3050">${t}</text>`;
-  const bar = $('#barSvg'); bar.setAttribute('width', bw + 30);
-  bar.innerHTML = `<g font-family="sans-serif">${bars}${lab(0, '0')}${lab(bw / 2, fmt(L / 2))}${lab(bw, fmt(L) + ' m')}</g>`;
+  $('#barBox').innerHTML = miniBarSVG(s);   // 畫面比例尺放在工具列「圖面 xx × xx m」右邊，不壓到畫布
   $('#zoomPct').textContent = Math.round(s / BASE * 100) + '%';
   $('#scaleSel').value = scaleN();
   $('#gridHint').textContent = `一大格 ${fmt(cell())} m（紙上 1 cm）・圖面 ${fmt(pw)} × ${fmt(ph)} m`;
@@ -829,14 +832,14 @@ function drawingBounds() {
            maxX: Math.ceil(Math.max(...xs) + pad), maxY: Math.ceil(Math.max(...ys) + pad) };
 }
 const BAR_H = 70;           // 圖面下方留給比例尺的高度 (px)
-function drawingSVG(b, s, gid, g) {
-  const W = (b.maxX - b.minX) * s, H = (b.maxY - b.minY) * s + BAR_H;
+function drawingSVG(b, s, gid, g, bar = true) {   // bar=false：不畫下方比例尺（列印改放標題列）
+  const W = (b.maxX - b.minX) * s, H = (b.maxY - b.minY) * s + (bar ? BAR_H : 0);
   const bw = b.maxX - b.minX, bh = b.maxY - b.minY;   // 內容裁切在圖面內，不壓到下方比例尺
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><defs>${gridDefs(s, gid, g)}`
     + `<clipPath id="${gid}c"><rect x="${b.minX}" y="${b.minY}" width="${bw}" height="${bh}"/></clipPath></defs><rect width="${W}" height="${H}" fill="#fff"/>`
     + `<g transform="translate(${-b.minX * s},${-b.minY * s}) scale(${s})" font-family="Microsoft JhengHei,Noto Sans TC,sans-serif">`
     + `<rect x="${b.minX}" y="${b.minY}" width="${bw}" height="${bh}" fill="url(#${gid})"/><g clip-path="url(#${gid}c)">${contentSVG(false)}</g></g>`
-    + scaleBarSVG(12, H - 66, s) + `</svg>`;
+    + (bar ? scaleBarSVG(12, H - 66, s) : '') + `</svg>`;
 }
 $('#pngBtn').onclick = () => {
   const b = drawingBounds();
@@ -886,7 +889,7 @@ $('#metaFields').addEventListener('click', e => {
   doc.meta = { ...doc.meta, adjCols: cols }; renderMeta(); save();
 });
 const MM_PER_PX = 25.4 / 96;
-// 列印＝畫布上的圖面原樣輸出：使用者選的比例 1:N，圖面 19 × 15 cm（下方再加比例尺），不可超過 .sheet 右欄（約 200 × 178 mm）
+// 列印＝畫布上的圖面原樣輸出：使用者選的比例 1:N，圖面 19 × 17 cm，比例尺放在標題列右側；不可超過 .sheet 右欄（約 200 × 178 mm）
 function buildPrint() {
   if (!doc.shapes.length && !doc.texts.length) return false;
   const N = scaleN(), { w, h } = paper();
@@ -895,10 +898,10 @@ function buildPrint() {
   const taxNo = esc((doc.meta || {}).taxNo || '');
   $('#print').innerHTML = `<div class="sheet">`
     + `<div class="sh ptax">稅籍編號：${taxNo}</div>`
-    + `<div class="sh st">房屋平面圖</div>`
+    + `<div class="sh st">房屋平面圖<span class="pbar">比例尺 1:${N}${miniBarSVG(s)}</span></div>`
     + `<div class="sl"><div class="calc">${calcLinesHTML()}</div>`
     + `<div class="padj-t">符合作業要點＿＿條第＿＿點加減項目</div>${adjPrintHTML()}</div>`
-    + `<div class="sd">${drawingSVG(bb, s, 'gp', cell())}</div></div>`;
+    + `<div class="sd">${drawingSVG(bb, s, 'gp', cell(), false)}</div></div>`;
   return true;
 }
 // 列印左欄計算式：每個卡序一列，列出該卡序各圖形的算式與合計面積
@@ -926,7 +929,7 @@ function calcLinesHTML() {
 function adjPrintHTML() {
   const cols = (doc.meta || {}).adjCols || [];
   return `<table class="padj"><tr><th></th>${cols.map(c => `<th>${esc(c.name)}</th>`).join('')}</tr>`
-    + ADJ.map((t, i) => `<tr><td>□${t}</td>${cols.map(c => `<td>${c.checks.includes(i) ? '✓' : ''}</td>`).join('')}</tr>`).join('')
+    + ADJ.map((t, i) => `<tr><td>${t}</td>${cols.map(c => `<td>${c.checks.includes(i) ? '✓' : ''}</td>`).join('')}</tr>`).join('')
     + `<tr><td></td>${cols.map(c => `<td>${c.checks.length ? 'R' + c.checks.length * 10 : ''}</td>`).join('')}</tr></table>`;
 }
 $('#printBtn').onclick = () => {
