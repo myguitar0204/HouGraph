@@ -279,15 +279,16 @@ function dimSVG(a, b, v) {
   const mx = (a[0] + b[0]) / 2 + nx * k, my = (a[1] + b[1]) / 2 + ny * k;
   return `<text x="${mx}" y="${my}" font-size="${fs}" text-anchor="middle" dominant-baseline="central" fill="#1e293b">${t}</text>`;
 }
-// 圖形內文字：標籤、卡序、構造代號（如 J造）、面積、樓高（有才顯示），以形心為中心上下排列，行距 1 m
+// 圖形內文字：標籤、卡序、構造代號（如 J造）、面積、樓高（有才顯示），以形心＋偏移 (lx, ly) 為中心上下排列，行距 1 m
 function shapeTextSVG(sh, c) {
+  c = { x: c.x + (sh.lx || 0), y: c.y + (sh.ly || 0), area: c.area };
   const lines = [];
   if (sh.label) lines.push([esc(sh.label), '#1e3050']);
   if (sh.floor) lines.push([esc(sh.floor), '#1e3050']);
   if (sh.struct) lines.push([`${sh.struct}造`, '#1e3050']);
   lines.push([`${c.area.toFixed(2)} m²`, '#64748b']);
   if (sh.fh) lines.push([`(H:${fmt(sh.fh)})`, '#64748b']);
-  return lines.map(([t, col], i) => `<text x="${c.x}" y="${c.y + i - (lines.length - 1) / 2}" font-size="0.9" text-anchor="middle" dominant-baseline="central" fill="${col}">${t}</text>`).join('');
+  return `<g data-label="${sh.id}">` + lines.map(([t, col], i) => `<text x="${c.x}" y="${c.y + i - (lines.length - 1) / 2}" font-size="0.9" text-anchor="middle" dominant-baseline="central" fill="${col}">${t}</text>`).join('') + `</g>`;
 }
 function contentSVG(showSel) {
   let out = '';
@@ -521,8 +522,9 @@ function renderProps() {
       + `<label>樓高 (m)<input id="propFH" type="number" step="0.1" value="${o.fh || ''}"></label>`
       + `<label class="full">房屋構造<select id="propStruct">${structOpts(o.struct)}</select></label>`
       + `<label class="full">標籤文字<input id="propLabel" value="${esc(o.label)}"></label></div>`
-      + `<p class="hint" id="propArea"></p><p class="err" id="propErr"></p>`
-      + `<div class="row"><button class="btn" id="vtxBtn">編輯頂點</button><button class="btn" id="rotBtn">旋轉 90°</button><button class="btn" id="dupBtn">複製</button><button class="btn danger" id="delBtn">刪除</button></div>`;
+      + `<p class="hint" id="propArea"></p><p class="hint">拖曳圖形內的文字可調整文字位置</p><p class="err" id="propErr"></p>`
+      + `<div class="row"><button class="btn" id="vtxBtn">編輯頂點</button><button class="btn" id="rotBtn">旋轉 90°</button><button class="btn" id="dupBtn">複製</button>`
+      + `<button class="btn" id="lblReset"${o.lx || o.ly ? '' : ' disabled title="文字已在圖形中央"'}>文字置中</button><button class="btn danger" id="delBtn">刪除</button></div>`;
     const showArea = () => $('#propArea').textContent = `面積：${centroid(geom(o).pts).area.toFixed(2)} m²`;
     showArea();
     $('#propFields').addEventListener('input', e => {
@@ -537,7 +539,12 @@ function renderProps() {
       }
       render(); save();
     });
-    $('#rotBtn').onclick = () => { o.rot = (o.rot + 1) % 4; render(); save(); };
+    $('#rotBtn').onclick = () => {   // 文字偏移跟著旋轉 90°（與 geom 的旋轉方向相同）
+      o.rot = (o.rot + 1) % 4;
+      if (o.lx || o.ly) [o.lx, o.ly] = [+(-(o.ly || 0)).toFixed(2), +(o.lx || 0).toFixed(2)];
+      render(); save();
+    };
+    $('#lblReset').onclick =() => { delete o.lx; delete o.ly; renderProps(); render(); save(); };
     $('#vtxBtn').onclick = () => { popup = null; editing = o.id; activeV = null; renderProps(); updateDrawHint(); render(); };
     $('#dupBtn').onclick = () => {
       const c = { ...structuredClone(o), id: doc.nextId++, x: o.x + 1, y: o.y + 1 };
@@ -685,8 +692,11 @@ svg.addEventListener('pointerdown', e => {
       e.preventDefault();
       return;
     }
-    if (!selected || selected.kind !== sel.kind || selected.id !== sel.id) select(sel);
-    drag = { mode: 'move', o, kind: sel.kind, sx: w.x, sy: w.y, ox: o.x, oy: o.y, moved: false };
+    const already = selected && selected.kind === sel.kind && selected.id === sel.id;
+    if (!already) select(sel);
+    if (already && sel.kind === 'shape' && e.target.closest('[data-label]'))   // 已選取的圖形：拖文字只移動文字
+      drag = { mode: 'label', o, sx: w.x, sy: w.y, ox: o.lx || 0, oy: o.ly || 0, moved: false };
+    else drag = { mode: 'move', o, kind: sel.kind, sx: w.x, sy: w.y, ox: o.x, oy: o.y, moved: false };
   } else if (e.button === 0 || e.button === 1) {
     if (e.button === 0 && selected) select(null);
     drag = { mode: 'pan', px: e.clientX, py: e.clientY, tx: view.tx, ty: view.ty };
@@ -702,6 +712,9 @@ svg.addEventListener('pointermove', e => {
     const w = toWorld(e);
     drag.o.x = snap(drag.ox + w.x - drag.sx); drag.o.y = snap(drag.oy + w.y - drag.sy); drag.moved = true;
     clampIn(drag.o, drag.kind);                 // 不可拖出圖面
+  } else if (drag.mode === 'label') {
+    const w = toWorld(e);
+    drag.o.lx = snap(drag.ox + w.x - drag.sx); drag.o.ly = snap(drag.oy + w.y - drag.sy); drag.moved = true;
   } else if (drag.mode === 'vertex' && drag.sc) {
     // 縮放倍率 = 滑鼠在「錨點→原頂點」方向上的投影比例
     const w = toWorld(e), sh = drag.sh, { params, ia, a, v } = drag.sc, dx = v[0] - a[0], dy = v[1] - a[1];
@@ -721,7 +734,7 @@ svg.addEventListener('pointermove', e => {
   render();
 });
 const endDrag = () => {
-  if (drag && drag.mode === 'move' && drag.moved) save();
+  if (drag && (drag.mode === 'move' || drag.mode === 'label') && drag.moved) { save(); if (drag.mode === 'label') renderProps(); }
   if (drag && drag.mode === 'vertex' && drag.moved) {
     const sh = drag.sh, A = signedArea(geom(sh).pts);
     if (Math.abs(A) < 1e-6) Object.assign(sh, JSON.parse(drag.orig));   // 拉成面積 0 則還原
