@@ -826,9 +826,10 @@ $('#metaFields').addEventListener('click', e => {
   if (b.id === 'adjAdd') cols.push({ name: '', checks: [] }); else cols.splice(+b.dataset.adjdel, 1);
   doc.meta = { ...doc.meta, adjCols: cols }; renderMeta(); save();
 });
-const PRINT_W = 196, PRINT_H = 174;   // A4 橫向右欄圖面可用範圍 (mm)，需與 .sheet 的格線尺寸一致
 const SCALES = [200, 400];   // 業務固定 1:200，放不下才改 1:400
 const MM_PER_PX = 25.4 / 96;
+// 右欄方格圖面固定 15 × 15 cm（15 個 1 cm 大格），下方再加比例尺；不可超過 .sheet 右欄（約 202 × 180 mm）
+const PRINT_W = 150, PRINT_H = 150 + BAR_H * MM_PER_PX;
 function buildPrint() {
   const b = drawingBounds();
   if (!b) return false;

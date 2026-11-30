@@ -63,7 +63,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **同一份繪圖碼三處共用**：`contentSVG()` 同時供畫面、PNG 匯出（`drawingSVG(b, 60, 'gx')`）和 A4 列印（`buildPrint()`）使用。
 - `gridDefs(s, id)` 的 pattern id 在同一份 HTML 內必須唯一：畫面用 `g`，列印用 `gp`。
-- 列印版面依紙本房屋平面圖表單（範例掃描檔轉了 90°）轉正為 **A4 橫向**：`.sheet` 是 CSS grid，左欄標題列印稅籍編號（取代範例的「使用情形變更紀錄」），下方放 `calcLinesHTML()` 算式（每個卡序一列：`卡序：算式 + 算式 = 面積`，矩形為長×寬）（`FORMULA` 依圖形型別，不規則形只列面積）與 `adjPrintHTML()` 加減項目表，右欄是「房屋平面圖」標題與圖面。圖面範圍會擴大到填滿右欄。改 `.sheet` 尺寸時要同步調整 `PRINT_W`／`PRINT_H`。
+- 列印版面依紙本房屋平面圖表單（範例掃描檔轉了 90°）轉正為 **A4 橫向**：`.sheet` 是 CSS grid，左欄標題列印稅籍編號（取代範例的「使用情形變更紀錄」），下方放 `calcLinesHTML()` 算式（每個卡序一列：`卡序：算式 + 算式 = 面積`，矩形為長×寬）（`FORMULA` 依圖形型別，不規則形只列面積）與 `adjPrintHTML()` 加減項目表，右欄是「房屋平面圖」標題與圖面。方格圖面固定 15 × 15 cm（`PRINT_W` 150 mm，`PRINT_H` 為 150 mm 加比例尺高度），置中於右欄；改 `.sheet` 尺寸時要確認右欄仍放得下。
 - 方格（`gridDefs`）一大格 2 m、分 5 小格（0.4 m），對應業務用紙本表單 1:200 時一大格 1 cm。
 - 列印比例固定 1:200，放不進 `PRINT_W × PRINT_H`（mm）才改 1:400（`SCALES`；超過 1:400 仍用 1:400，圖會超出），再用 `MM_PER_PX = 25.4/96` 換算成 CSS px。實際列印時縮放必須選 100%，比例尺才準確。
 
