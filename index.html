@@ -144,6 +144,7 @@ input,select{font:inherit;font-size:15px;padding:7px 9px;border:1px solid var(--
       <button class="btn" id="undoBtn" title="復原 (Ctrl+Z)">↶ 復原</button>
       <label style="flex-direction:row;align-items:center;gap:6px;margin-left:8px;white-space:nowrap">列印比例<select id="scaleSel" style="width:auto;padding:4px 6px"></select></label>
       <span class="hint" id="gridHint" style="margin:0 0 0 8px"></span>
+      <span class="hint" style="margin:0 0 0 12px;white-space:nowrap">比例尺</span><svg id="barSvg" height="28" style="flex:0 0 auto"></svg>
       <span class="err" id="outWarn" style="margin:0 0 0 8px"></span>
     </div>
     <div id="stage"><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg><div id="drawHint" hidden></div><div id="popup" class="card" hidden></div></div>
@@ -381,7 +382,14 @@ function render() {
     + `<rect x="${x0}" y="${y0}" width="${W / s}" height="${H / s}" fill="#e5e7eb"/>`
     + `<rect width="${pw}" height="${ph}" fill="#fff"/><rect width="${pw}" height="${ph}" fill="url(#g)" stroke="#7aa33a" stroke-width="2" ${NS}/>`
     + `${contentSVG(true)}${editOverlaySVG()}${drawOverlaySVG()}</g>`
-    + rulersSVG(W, H) + scaleBarSVG(W - 12, RULER + 12, s, true);
+    + rulersSVG(W, H);
+  // 畫面比例尺放在工具列「圖面 xx × xx m」右邊，不壓到畫布
+  const L = NICE.find(n => n * s >= 80) || 100, bw = L * s, seg = bw / 4;
+  let bars = '';
+  for (let i = 0; i < 4; i++) bars += `<rect x="${6 + i * seg}" y="3" width="${seg}" height="6" fill="${i % 2 ? '#fff' : '#1e3050'}" stroke="#1e3050"/>`;
+  const lab = (dx, t) => `<text x="${6 + dx}" y="24" font-size="11" text-anchor="middle" fill="#1e3050">${t}</text>`;
+  const bar = $('#barSvg'); bar.setAttribute('width', bw + 30);
+  bar.innerHTML = `<g font-family="sans-serif">${bars}${lab(0, '0')}${lab(bw / 2, fmt(L / 2))}${lab(bw, fmt(L) + ' m')}</g>`;
   $('#zoomPct').textContent = Math.round(s / BASE * 100) + '%';
   $('#scaleSel').value = scaleN();
   $('#gridHint').textContent = `一大格 ${fmt(cell())} m（紙上 1 cm）・圖面 ${fmt(pw)} × ${fmt(ph)} m`;

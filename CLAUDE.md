@@ -50,7 +50,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `render()` 結尾會呼叫 `renderAreas()` 與 `placePopup()`，面積表與參數窗位置永遠和畫面同步。
 - 線寬使用 `vector-effect="non-scaling-stroke"`；文字和格線的線寬則以世界單位換算（例如 `1 / s`）。
 - 圖形內文字由 `shapeTextSVG()` 產生：標籤、卡序、`C造`、面積、`(H:)` 依序排列，沒填的略過，行距 1 m、字高 0.9 m。
-- 畫面上的比例尺 `scaleBarSVG(..., alignRight)` 放右上角；PNG 匯出與列印則放在圖面下方的 `BAR_H` 區。
+- 畫面上的比例尺由 `render()` 畫進工具列的 `#barSvg`（「圖面 xx × xx m」右邊），不壓在畫布上；PNG 匯出與列印則用 `scaleBarSVG()` 放在圖面下方的 `BAR_H` 區。
 
 **參數窗**（`popup`）：雙擊圖形或文字標註後在旁邊顯示的 `#popup`（`popup` 存物件 id，圖形與文字共用 `nextId` 所以不會撞號）。開啟時 `renderProps()` 把屬性表單畫進 `#popup` 而非左側 `#props`（兩處 id 相同，不可同時存在），關閉時 `placePopup()` 會清空它。頂點編輯由屬性表單的「編輯頂點」按鈕進入。文字標註的輸入框旁有 `arrowBtns()` 產生的箭頭按鈕，點擊時插入游標處並觸發 `input` 事件以沿用既有存檔流程。
 
