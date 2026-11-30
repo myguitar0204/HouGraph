@@ -221,6 +221,8 @@ const SCALES = [200, 300, 400, 500, 600, 700, 800];
 const scaleN = () => (doc.meta || {}).scale || 200;
 const cell = () => scaleN() / 100;
 const paper = () => ({ w: PAPER_C * cell(), h: PAPER_R * cell() });
+// 文字放大倍率：以 1:200 為基準，讓各比例印出來的字差不多大（畫面、PNG、列印共用）
+const txtK = () => scaleN() / 200;
 let selected = null;        // {kind:'shape'|'text', id}
 let curType = 'rect';
 let lastFloor = '';
@@ -275,7 +277,7 @@ function dimSVG(a, b, v) {
   if (L < 1e-6) return '';
   const nx = dy / L, ny = -dx / L;
   // 只標數字（不畫尺寸線）；文字中心外推距離依文字半寬／半高與法線方向計算，避免壓到圖形邊
-  const fs = 0.96, t = fmt(v), k = 0.15 + Math.abs(nx) * t.length * fs * 0.3 + Math.abs(ny) * fs * 0.5;
+  const fs = 0.96 * txtK(), t = fmt(v), k = 0.15 * txtK() + Math.abs(nx) * t.length * fs * 0.3 + Math.abs(ny) * fs * 0.5;
   const mx = (a[0] + b[0]) / 2 + nx * k, my = (a[1] + b[1]) / 2 + ny * k;
   return `<text x="${mx}" y="${my}" font-size="${fs}" text-anchor="middle" dominant-baseline="central" fill="#1e293b">${t}</text>`;
 }
@@ -288,7 +290,8 @@ function shapeTextSVG(sh, c) {
   if (sh.struct) lines.push([`${sh.struct}造`, '#1e3050']);
   lines.push([`${c.area.toFixed(2)} m²`, '#64748b']);
   if (sh.fh) lines.push([`(H:${fmt(sh.fh)})`, '#64748b']);
-  return `<g data-label="${sh.id}">` + lines.map(([t, col], i) => `<text x="${c.x}" y="${c.y + i - (lines.length - 1) / 2}" font-size="0.9" text-anchor="middle" dominant-baseline="central" fill="${col}">${t}</text>`).join('') + `</g>`;
+  const z = txtK();   // 字高 0.9 m、行距 1 m（1:200 基準）
+  return `<g data-label="${sh.id}">` + lines.map(([t, col], i) => `<text x="${c.x}" y="${c.y + (i - (lines.length - 1) / 2) * z}" font-size="${0.9 * z}" text-anchor="middle" dominant-baseline="central" fill="${col}">${t}</text>`).join('') + `</g>`;
 }
 function contentSVG(showSel) {
   let out = '';
@@ -302,7 +305,7 @@ function contentSVG(showSel) {
   }
   for (const t of doc.texts) {
     const on = showSel && selected && selected.kind === 'text' && selected.id === t.id;
-    out += `<text data-sel="text" data-id="${t.id}" x="${t.x}" y="${t.y}" font-size="${t.size}" text-anchor="middle" dominant-baseline="central" fill="${on ? '#2563eb' : '#1e3050'}">${esc(t.text)}</text>`;
+    out += `<text data-sel="text" data-id="${t.id}" x="${t.x}" y="${t.y}" font-size="${t.size * txtK()}" text-anchor="middle" dominant-baseline="central" fill="${on ? '#2563eb' : '#1e3050'}">${esc(t.text)}</text>`;
   }
   return out;
 }
@@ -358,8 +361,8 @@ function rulersSVG(W, H) {
 
 // 物件外框 (m)；文字以字數估寬，與 placePopup 相同
 function objBox(o, kind) {
-  if (kind === 'text') { const hw = o.text.length * o.size * 0.3; return { minX: o.x - hw, maxX: o.x + hw, minY: o.y - o.size / 2, maxY: o.y + o.size / 2 }; }
-  const P = geom(o).pts, xs = P.map(q => q[0]), ys = P.map(q => q[1]), d = 1.2;   // d：外側尺寸數字佔用的寬度，避免貼邊時被裁掉
+  if (kind === 'text') { const sz = o.size * txtK(), hw = o.text.length * sz * 0.3; return { minX: o.x - hw, maxX: o.x + hw, minY: o.y - sz / 2, maxY: o.y + sz / 2 }; }
+  const P = geom(o).pts, xs = P.map(q => q[0]), ys = P.map(q => q[1]), d = 1.2 * txtK();   // d：外側尺寸數字佔用的寬度，避免貼邊時被裁掉
   return { minX: Math.min(...xs) - d, maxX: Math.max(...xs) + d, minY: Math.min(...ys) - d, maxY: Math.max(...ys) + d };
 }
 // 把物件推回圖面內（比圖面大時對齊左上）
@@ -406,8 +409,8 @@ function placePopup() {
   const p = $('#popup'), sh = popup !== null && doc.shapes.find(o => o.id === popup);
   const t = popup !== null && doc.texts.find(o => o.id === popup);
   p.hidden = !sh && !t; if (p.hidden) { p.innerHTML = ''; return; }   // 清空，避免與左側屬性表單 id 重複
-  const hw = t && t.text.length * t.size * 0.3;
-  const P = sh ? geom(sh).pts : [[t.x - hw, t.y - t.size / 2], [t.x + hw, t.y + t.size / 2]], { s, tx, ty } = view, xs = P.map(q => q[0] * s + tx), top = Math.min(...P.map(q => q[1])) * s + ty;
+  const sz = t && t.size * txtK(), hw = t && t.text.length * sz * 0.3;
+  const P = sh ? geom(sh).pts : [[t.x - hw, t.y - sz / 2], [t.x + hw, t.y + sz / 2]], { s, tx, ty } = view, xs = P.map(q => q[0] * s + tx), top = Math.min(...P.map(q => q[1])) * s + ty;
   let x = Math.max(...xs) + 12;
   if (x + p.offsetWidth > stage.clientWidth - 8) x = Math.min(...xs) - p.offsetWidth - 12;
   p.style.left = Math.max(RULER + 8, x) + 'px';
@@ -838,7 +841,7 @@ $('#clearBtn').onclick = () => {
 function drawingBounds() {
   const xs = [], ys = [];
   for (const sh of doc.shapes) { const g = geom(sh); for (const q of g.pts) { xs.push(q[0]); ys.push(q[1]); } }
-  for (const t of doc.texts) { const hw = t.text.length * t.size * 0.6; xs.push(t.x - hw, t.x + hw); ys.push(t.y - t.size, t.y + t.size); }
+  for (const t of doc.texts) { const sz = t.size * txtK(), hw = t.text.length * sz * 0.6; xs.push(t.x - hw, t.x + hw); ys.push(t.y - sz, t.y + sz); }
   if (!xs.length) return null;
   const pad = 3;
   return { minX: Math.floor(Math.min(...xs) - pad), minY: Math.floor(Math.min(...ys) - pad),
