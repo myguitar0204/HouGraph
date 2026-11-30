@@ -296,11 +296,13 @@ function contentSVG(showSel) {
   }
   return out;
 }
-function gridDefs(s, id) {
-  // 一大格 2 m、分 5 小格（0.4 m），對應紙本表單 1:200 時一大格 1 cm
-  return `<pattern id="${id}" width="2" height="2" patternUnits="userSpaceOnUse">`
-    + `<path d="M0.4 0V2M0.8 0V2M1.2 0V2M1.6 0V2M0 0.4H2M0 0.8H2M0 1.2H2M0 1.6H2" stroke="#d3e6c3" stroke-width="${1 / s}" fill="none"/>`
-    + `<path d="M0 0V2M0 0H2" stroke="#a7c98a" stroke-width="${3 / s}" fill="none"/></pattern>`;
+function gridDefs(s, id, g = 2) {
+  // 一大格 g 公尺、分 5 小格；預設 2 m，對應紙本表單 1:200 時一大格 1 cm（列印 1:400 時傳 4）
+  let d = '';
+  for (let i = 1; i < 5; i++) { const k = g * i / 5; d += `M${k} 0V${g}M0 ${k}H${g}`; }
+  return `<pattern id="${id}" width="${g}" height="${g}" patternUnits="userSpaceOnUse">`
+    + `<path d="${d}" stroke="#d3e6c3" stroke-width="${1 / s}" fill="none"/>`
+    + `<path d="M0 0V${g}M0 0H${g}" stroke="#a7c98a" stroke-width="${3 / s}" fill="none"/></pattern>`;
 }
 const NICE = [0.5, 1, 2, 5, 10, 20, 50, 100];
 function scaleBarSVG(x, y, s, alignRight) {   // alignRight：x 為右緣
@@ -772,9 +774,9 @@ function drawingBounds() {
            maxX: Math.ceil(Math.max(...xs) + pad), maxY: Math.ceil(Math.max(...ys) + pad) };
 }
 const BAR_H = 70;           // 圖面下方留給比例尺的高度 (px)
-function drawingSVG(b, s, gid) {
+function drawingSVG(b, s, gid, g) {
   const W = (b.maxX - b.minX) * s, H = (b.maxY - b.minY) * s + BAR_H;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><defs>${gridDefs(s, gid)}</defs><rect width="${W}" height="${H}" fill="#fff"/>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><defs>${gridDefs(s, gid, g)}</defs><rect width="${W}" height="${H}" fill="#fff"/>`
     + `<g transform="translate(${-b.minX * s},${-b.minY * s}) scale(${s})" font-family="Microsoft JhengHei,Noto Sans TC,sans-serif">`
     + `<rect x="${b.minX}" y="${b.minY}" width="${W / s}" height="${H / s}" fill="url(#${gid})"/>${contentSVG(false)}</g>`
     + scaleBarSVG(12, H - 66, s) + `</svg>`;
@@ -838,15 +840,17 @@ function buildPrint() {
   const s = 1000 / N / MM_PER_PX;     // 每公尺的 CSS px，使列印尺寸符合 1:N
   // 圖面範圍擴大到填滿右欄（方格紙滿版），圖形置中
   const wm = PRINT_W * N / 1000, hm = (PRINT_H - BAR_H * MM_PER_PX) * N / 1000;
-  const cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2;
-  const bb = { minX: cx - wm / 2, maxX: cx + wm / 2, minY: cy - hm / 2, maxY: cy + hm / 2 };
+  const g = N / 100;                  // 紙上一大格固定 1 cm：1:200 → 2 m，1:400 → 4 m
+  // 起點對齊大格，方格剛好 15 × 15 個完整大格
+  const x0 = Math.round(((b.minX + b.maxX) / 2 - wm / 2) / g) * g, y0 = Math.round(((b.minY + b.maxY) / 2 - hm / 2) / g) * g;
+  const bb = { minX: x0, maxX: x0 + wm, minY: y0, maxY: y0 + hm };
   const taxNo = esc((doc.meta || {}).taxNo || '');
   $('#print').innerHTML = `<div class="sheet">`
     + `<div class="sh ptax">稅籍編號：${taxNo}</div>`
     + `<div class="sh st">房屋平面圖</div>`
     + `<div class="sl"><div class="calc">${calcLinesHTML()}</div>`
     + `<div class="padj-t">符合作業要點＿＿條第＿＿點加減項目</div>${adjPrintHTML()}</div>`
-    + `<div class="sd">${drawingSVG(bb, s, 'gp')}</div></div>`;
+    + `<div class="sd">${drawingSVG(bb, s, 'gp', g)}</div></div>`;
   return true;
 }
 // 列印左欄計算式：每個卡序一列，列出該卡序各圖形的算式與合計面積
