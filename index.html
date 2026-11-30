@@ -849,7 +849,10 @@ $('#pngBtn').onclick = () => {
   img.onload = () => {
     const c = document.createElement('canvas'); c.width = W; c.height = H;
     c.getContext('2d').drawImage(img, 0, 0);
-    c.toBlob(b => download(`平面圖_${stamp()}.png`, b));
+    // 檔名：稅籍編號_西元日期（本機時間 YYYYMMDD）；沒填稅籍編號就只用日期
+    const d = new Date(), ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+    const tax = ((doc.meta || {}).taxNo || '').trim().replace(/[\\/:*?"<>|]/g, '');
+    c.toBlob(b => download(`${tax ? tax + '_' : ''}${ymd}.png`, b));
   };
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(str);
 };
