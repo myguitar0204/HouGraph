@@ -156,7 +156,7 @@ input,select{font:inherit;font-size:15px;padding:7px 9px;border:1px solid var(--
 
 <script>
 // 版本資訊：每次發佈（push 到 main）前更新，並在 CHANGELOG.md 補一筆
-const VERSION = '3.1.0', VERSION_DATE = '2026-12-01';
+const VERSION = '3.2.0', VERSION_DATE = '2026-12-01';
 const BASE = 40;           // 100% 時每公尺的像素
 const RULER = 22;           // 刻度尺寬度 (px)
 const STORE = 'hougraph-v1';
@@ -196,7 +196,13 @@ const SHAPES = {
     fields:[],
     pts:p=>p.pts,
     dims:p=>edges(p.pts) },
+  // 直角不規則形：每條邊都是水平或垂直（繪製時自動鎖定，頂點編輯時維持直角）
+  ortho: { name:'直角不規則形', icon:'<polygon points="5,4 17,4 17,11 31,11 31,20 5,20"/>',
+    fields:[],
+    pts:p=>p.pts,
+    dims:p=>edges(p.pts) },
 };
+const isFree = t => t === 'poly' || t === 'ortho';   // 在畫布上逐點繪製、以頂點儲存的圖形
 
 // 房屋構造別代號（附表二：屏東縣房屋構造別代號暨折舊率對照表，114.7.1 起實施）
 const STRUCTS = [['P','鋼骨造'],['A','鋼骨混凝土造'],['S','鋼骨鋼筋混凝土造'],['B','鋼筋混凝土造'],['T','預鑄混凝土造'],
@@ -211,7 +217,7 @@ function validate(type, p) {
     if (k !== 'o' && p[k] <= 0) return `${lab} 必須大於 0`;
   }
   if (type === 'L' && (p.cw >= p.W || p.ch >= p.H)) return '缺角寬/高必須小於總寬/總高';
-  if (type === 'poly' && !(p.pts && p.pts.length >= 3)) return '至少需要 3 個頂點';
+  if (isFree(type) && !(p.pts && p.pts.length >= 3)) return '至少需要 3 個頂點';
   return '';
 }
 
@@ -496,9 +502,10 @@ function renderTemplates() {
   $('#tpls').innerHTML = Object.entries(SHAPES).map(([k, d]) =>
     `<button class="tpl${k === curType ? ' on' : ''}" data-type="${k}"><svg viewBox="0 0 36 24">${d.icon}</svg>${d.name}</button>`).join('');
   $('#addTitle').textContent = `加入「${SHAPES[curType].name}」`;
-  const isPoly = curType === 'poly';
+  const isPoly = isFree(curType);
   $('#addFields').innerHTML = (isPoly
-    ? '<p class="hint" style="grid-column:1/-1;margin:0">按「開始繪製」後，在右側格線上逐點點擊頂點（每 0.1 m 吸附），點回起點、雙擊或按 Enter 完成。</p>'
+    ? '<p class="hint" style="grid-column:1/-1;margin:0">按「開始繪製」後，在右側格線上逐點點擊頂點（每 0.1 m 吸附），點回起點、雙擊或按 Enter 完成。'
+      + (curType === 'ortho' ? '每條線自動鎖定水平或垂直；完成時若最後一點未與起點對齊，會自動補一個直角接回起點。' : '') + '</p>'
     : SHAPES[curType].fields.map(([k, lab, def]) =>
       `<label>${lab}<input type="number" step="0.1" data-k="${k}" value="${def}"></label>`).join(''))
     + `<label>卡序<input id="addFloor" value="${esc(lastFloor)}"></label>`
@@ -520,9 +527,9 @@ $('#addBtn').addEventListener('click', () => {
   const floor = $('#addFloor').value.trim(), label = '';   // 標籤欄位暫時移除，可在屬性區補填
   const fh = parseFloat($('#addFH').value) > 0 ? parseFloat($('#addFH').value) : undefined;
   const struct = $('#addStruct').value || undefined;
-  if (curType === 'poly') {
+  if (isFree(curType)) {
     if (floor) lastFloor = floor;
-    drawing = { pts: [], cur: null, label, floor, fh, struct };
+    drawing = { type: curType, pts: [], cur: null, label, floor, fh, struct };
     $('#addErr').textContent = ''; select(null); updateDrawHint();
     return;
   }
@@ -635,6 +642,8 @@ function drawOverlaySVG() {
   if (!drawing) return '';
   const s = view.s, P = drawing.cur ? [...drawing.pts, drawing.cur] : drawing.pts;
   let out = `<polyline points="${P.join(' ')}" fill="rgba(37,99,235,.06)" stroke="#2563eb" stroke-width="2" stroke-dasharray="6 4" ${NS}/>`;
+  if (drawing.type === 'ortho' && P.length >= 2)   // 預覽完成時自動補的直角回到起點
+    out += `<polyline points="${[P[P.length - 1], ...orthoClose(P), P[0]].join(' ')}" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="3 4" ${NS}/>`;
   P.forEach((q, i) => {
     if (!i) return;
     const a = P[i - 1], L = Math.hypot(q[0] - a[0], q[1] - a[1]);
@@ -646,26 +655,51 @@ function drawOverlaySVG() {
 function updateDrawHint() {
   const h = $('#drawHint');
   h.hidden = !drawing && editing === null; svg.classList.toggle('drawing', !!drawing);
-  if (drawing) h.textContent = `繪製不規則形：已 ${drawing.pts.length} 點｜點擊加入頂點・點回起點／雙擊／Enter 完成・Backspace 刪上一點・Esc 取消・按住 Shift 鎖定水平/垂直`;
+  if (drawing && drawing.type === 'ortho') h.textContent = `繪製直角不規則形：已 ${drawing.pts.length} 點｜每條線自動鎖定水平/垂直・點回起點／雙擊／Enter 完成（未對齊起點時自動補直角，灰色虛線為預覽）・Backspace 刪上一點・Esc 取消`;
+  else if (drawing) h.textContent = `繪製不規則形：已 ${drawing.pts.length} 點｜點擊加入頂點・點回起點／雙擊／Enter 完成・Backspace 刪上一點・Esc 取消・按住 Shift 鎖定水平/垂直`;
+  else if (editing !== null && (doc.shapes.find(o => o.id === editing) || {}).type === 'ortho')
+    h.textContent = '頂點編輯（直角）：拖曳圓點移動頂點，相鄰兩邊跟著調整維持直角・拖曳邊中點的小方塊平移整條邊・Esc／點空白處 結束';
   else if (editing !== null) h.textContent = '頂點編輯：拖曳圓點改變形狀（範本圖形為等比例縮放）・拖曳邊中點的小方塊新增頂點・點選頂點後按 Delete 刪除・Esc／點空白處 結束';
 }
 function drawPoint(e) {
   const w = toWorld(e), last = drawing.pts[drawing.pts.length - 1];
   const { w: pw, h: ph } = paper();
   let x = Math.min(pw, Math.max(0, snap(w.x))), y = Math.min(ph, Math.max(0, snap(w.y)));   // 頂點限制在圖面內
-  if (e.shiftKey && last) { if (Math.abs(x - last[0]) > Math.abs(y - last[1])) y = last[1]; else x = last[0]; }
+  const ortho = drawing.type === 'ortho';
+  if ((e.shiftKey || ortho) && last) { if (Math.abs(x - last[0]) > Math.abs(y - last[1])) y = last[1]; else x = last[0]; }
+  if (ortho && drawing.pts.length >= 2) {   // 靠近起點的水平或垂直線時對齊起點（10 px 內）
+    const f = drawing.pts[0];
+    if (y === last[1] && Math.abs(x - f[0]) * view.s < 10) x = f[0];
+    else if (x === last[0] && Math.abs(y - f[1]) * view.s < 10) y = f[1];
+  }
   return [x, y];
+}
+// 直角不規則形完成時接回起點需補的轉角：最後一點未與起點對齊時，先沿與最後一段垂直的方向走，再接回起點
+function orthoClose(P) {
+  const f = P[0], l = P[P.length - 1], p = P[P.length - 2];
+  if (l[0] === f[0] || l[1] === f[1]) return [];
+  return [p && p[1] === l[1] ? [l[0], f[1]] : [f[0], l[1]]];
+}
+// 移除重複點與共線的中間點（直角形拖曳後可能出現長度 0 的邊）
+function cleanPts(W) {
+  let P = W.filter((q, i) => { const r = W[(i + 1) % W.length]; return Math.abs(q[0] - r[0]) > EPS || Math.abs(q[1] - r[1]) > EPS; });
+  for (let k = 0; k < P.length && P.length > 2; ) {
+    const a = P[(k - 1 + P.length) % P.length], b = P[k], c = P[(k + 1) % P.length];
+    if (Math.abs(orient(a, b, c)) < EPS) P.splice(k, 1); else k++;
+  }
+  return P;
 }
 function cancelDrawing() { drawing = null; updateDrawHint(); render(); }
 function finishDrawing() {
-  const P = drawing.pts;
+  const ortho = drawing.type === 'ortho';
+  const P = ortho && drawing.pts.length >= 2 ? cleanPts([...drawing.pts, ...orthoClose(drawing.pts)]) : drawing.pts;
   let A = 0;
   P.forEach(([x0, y0], i) => { const [x1, y1] = P[(i + 1) % P.length]; A += x0 * y1 - x1 * y0; });
   const err = P.length < 3 ? '至少需要 3 個頂點' : Math.abs(A) < 1e-6 ? '面積為 0，請重新點選頂點' : '';
   $('#addErr').textContent = err; if (err) return;
   const Q = A < 0 ? [...P].reverse() : P;   // 統一為畫面上的順時針，尺寸線才會標在外側
   const mx = Math.min(...Q.map(q => q[0])), my = Math.min(...Q.map(q => q[1]));
-  const sh = { id: doc.nextId++, type: 'poly', params: { pts: Q.map(q => [+(q[0] - mx).toFixed(2), +(q[1] - my).toFixed(2)]) },
+  const sh = { id: doc.nextId++, type: drawing.type, params: { pts: Q.map(q => [+(q[0] - mx).toFixed(2), +(q[1] - my).toFixed(2)]) },
     label: drawing.label, floor: drawing.floor, fh: drawing.fh, struct: drawing.struct, x: mx, y: my, rot: 0 };
   drawing = null; updateDrawHint();
   doc.shapes.push(sh); select({ kind: 'shape', id: sh.id }); save();
@@ -678,7 +712,7 @@ function setWorldPts(sh, W) {
   sh.params = { pts: W.map(q => [+(q[0] - mx).toFixed(2), +(q[1] - my).toFixed(2)]) }; sh.x = mx; sh.y = my;
 }
 // 範本圖形一旦改動頂點即轉為不規則形（頂點順序沿用 geom，索引不變）
-function toPoly(sh) { if (sh.type !== 'poly') { const W = geom(sh).pts; sh.type = 'poly'; sh.rot = 0; setWorldPts(sh, W); } }
+function toPoly(sh) { if (!isFree(sh.type)) { const W = geom(sh).pts; sh.type = 'poly'; sh.rot = 0; setWorldPts(sh, W); } }
 function editOverlaySVG() {
   const sh = doc.shapes.find(o => o.id === editing);
   if (!sh) return '';
@@ -709,6 +743,13 @@ svg.addEventListener('pointerdown', e => {
   if (hv && e.button === 0) {
     const sh = doc.shapes.find(o => o.id === editing);
     let i = +(hv.dataset.vertex ?? hv.dataset.mid);
+    if (sh.type === 'ortho') {                  // 直角形：拖頂點時相鄰兩邊跟著調整，拖邊中點則平移整條邊
+      activeV = hv.dataset.mid !== undefined ? null : i;
+      drag = { mode: 'vertex', sh, i, ortho: hv.dataset.mid !== undefined ? 'edge' : 'vertex', W0: geom(sh).pts, orig: JSON.stringify(sh), moved: false };
+      render();
+      svg.setPointerCapture(e.pointerId); e.preventDefault();
+      return;
+    }
     if (hv.dataset.mid !== undefined) {         // 拖曳邊中點：在該邊插入新頂點
       toPoly(sh);
       const W = geom(sh).pts, a = W[i], b = W[(i + 1) % W.length];
@@ -716,7 +757,7 @@ svg.addEventListener('pointerdown', e => {
       setWorldPts(sh, W);
     }
     let sc = null;
-    if (sh.type !== 'poly') {                   // 範本圖形：以離拖曳點最遠的頂點為錨點，等比例縮放
+    if (!isFree(sh.type)) {                     // 範本圖形：以離拖曳點最遠的頂點為錨點，等比例縮放
       const P = geom(sh).pts, v = P[i], d = q => Math.hypot(q[0] - v[0], q[1] - v[1]);
       let ia = 0; P.forEach((q, j) => { if (d(q) > d(P[ia])) ia = j; });
       sc = { params: { ...sh.params }, ia, a: P[ia], v };
@@ -769,6 +810,18 @@ svg.addEventListener('pointermove', e => {
     sh.x = 0; sh.y = 0;
     const q = geom(sh).pts[ia]; sh.x = +(a[0] - q[0]).toFixed(2); sh.y = +(a[1] - q[1]).toFixed(2);
     drag.moved = true;
+  } else if (drag.mode === 'vertex' && drag.ortho) {
+    const w = toWorld(e), W = drag.W0.map(q => [...q]), n = W.length, i = drag.i, j = (i + 1) % n;
+    const horiz = (a, b) => Math.abs(drag.W0[a][1] - drag.W0[b][1]) < EPS;
+    if (drag.ortho === 'edge') {                // 平移邊 i→j：水平邊上下移、垂直邊左右移
+      if (horiz(i, j)) W[i][1] = W[j][1] = snap(w.y); else W[i][0] = W[j][0] = snap(w.x);
+    } else {                                    // 移動頂點 i，前後兩個鄰點沿共用邊的方向跟著移
+      const x = snap(w.x), y = snap(w.y), h = (i - 1 + n) % n;
+      W[i] = [x, y];
+      if (horiz(h, i)) W[h][1] = y; else W[h][0] = x;
+      if (horiz(i, j)) W[j][1] = y; else W[j][0] = x;
+    }
+    setWorldPts(drag.sh, W); drag.moved = true;
   } else if (drag.mode === 'vertex') {
     const w = toWorld(e);
     toPoly(drag.sh);
@@ -782,7 +835,12 @@ svg.addEventListener('pointermove', e => {
 const endDrag = () => {
   if (drag && (drag.mode === 'move' || drag.mode === 'label') && drag.moved) { save(); if (drag.mode === 'label') renderProps(); }
   if (drag && drag.mode === 'vertex' && drag.moved) {
-    const sh = drag.sh, A = signedArea(geom(sh).pts);
+    const sh = drag.sh;
+    if (drag.ortho) {                           // 直角形：合併拖成重疊的頂點與共線點
+      const W = geom(sh).pts, C = cleanPts(W);
+      if (C.length !== W.length) { setWorldPts(sh, C.length >= 3 ? C : W); activeV = null; }
+    }
+    const A = signedArea(geom(sh).pts);
     if (Math.abs(A) < 1e-6) Object.assign(sh, JSON.parse(drag.orig));   // 拉成面積 0 則還原
     else if (A < 0) {                                                    // 維持順時針，尺寸線才在外側
       const W = geom(sh).pts.reverse(); setWorldPts(sh, W); activeV = W.length - 1 - activeV;
@@ -837,7 +895,7 @@ document.addEventListener('keydown', e => {
   if (editing !== null && activeV !== null && (e.key === 'Delete' || e.key === 'Backspace')) {
     e.preventDefault();
     const sh = doc.shapes.find(o => o.id === editing), W = geom(sh).pts;
-    if (W.length <= 3) return;                   // 至少保留 3 個頂點
+    if (W.length <= 3 || sh.type === 'ortho') return;   // 至少保留 3 個頂點；直角形刪單一頂點會產生斜邊，不允許
     toPoly(sh); W.splice(activeV, 1); setWorldPts(sh, W); activeV = null;
     save(); renderProps(); render();
     return;

@@ -39,6 +39,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 頂點必須是**畫面上的順時針**（shoelace 和為正）。`dimSVG()` 只畫數字（不畫尺寸線），放在行進方向的左手法線 `(dy, -dx)` 側，外推距離依文字半寬／半高計算；只有順時針時才會在圖形外側。不規則形（`poly`）完成繪製時，若方向相反會反轉。
 - `geom(sh)` 先以 90° 為單位旋轉（`rot` 0–3），再把外框左上角對齊到 `(sh.x, sh.y)`。面積與形心由 `centroid()`（shoelace）計算，所有圖形共用。
 - 新增圖形種類只需加一筆登錄，再在 `validate()` 補檢查條件。
+- `poly`（不規則形）與 `ortho`（直角不規則形）都以 `params.pts` 儲存、在畫布上逐點繪製，程式中以 `isFree(type)` 判斷，不會被 `toPoly()` 轉換。`ortho` 的每條邊必須水平或垂直：`drawPoint()` 一律鎖定水平/垂直，`orthoClose()` 在完成時補直角接回起點，頂點編輯走 `drag.ortho`（`'vertex'` 連動前後鄰點、`'edge'` 平移整條邊），放開時 `cleanPts()` 合併重疊與共線點；不允許刪除單一頂點。
 
 **文件模型 `doc`**：
 - `shapes: [{id, type, params, label, floor, fh, struct, x, y, rot, lx, ly}]`，`lx`／`ly` 是圖形內文字相對形心的偏移（m，選填，旋轉時跟著轉 90°），`struct` 為房屋構造代號（選填，選項見 `STRUCTS`，來源為附表二 PDF），畫布圖形內以 `C造` 顯示，`fh` 為樓高（m，選填），只在畫布圖形內以 `(H:3.2)` 顯示，`poly` 的 `params.pts` 是相對座標
