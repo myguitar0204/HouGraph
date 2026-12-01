@@ -6,6 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 房屋平面圖繪圖工具：取代手工在方格紙上畫房屋平面圖並計算面積的工作。介面採左右分欄：左側是圖形範本按鈕與輸入欄位，右側是方格畫布。整個應用就是單一檔案 `index.html`（HTML + CSS + 原生 JS + SVG），沒有建置步驟、沒有外部依賴，UI 文字一律繁體中文。
 
+**分支與部署**：`main` 是固定圖面、使用者自選比例的版本（下方「固定圖面」，由 `fixed-canvas` 合併而來），由 GitHub Pages 從 `main` 根目錄直接發佈，push 到 `main` 即更新線上版。舊的自動挑比例版本（無限畫布，列印時自動選 1:200／1:300／1:400）保留在 tag `v2-auto-scale`。
+
 **這是 Public repo**：清查單照片（`*.jpg`）只留在本機，已由 `.gitignore` 排除。不要把實際案件資料（稅籍編號、坐落地址）、機關內部路徑或作業細節寫進程式、範例或本檔。
 
 ## 執行與測試
@@ -26,7 +28,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **座標系**：文件內容一律用公尺（世界座標，y 軸朝下）。畫面轉換由 `view = {s, tx, ty}` 決定，`s` 是每公尺的像素數，`BASE = 40` 代表 100%；開啟與 ⟳ 重設時由 `fitView()` 讓整張圖面置中填滿畫布。拖曳以 0.1 m 吸附（`snap`）。
 
-**固定圖面**（`fixed-canvas` 分支）：畫布不是無限延伸，而是一張固定的紙 `paper()`＝寬 `PAPER_C`（19）× 高 `PAPER_R`（17）個大格，從世界座標 (0,0) 起算。使用者在工具列選列印比例 1:N（`SCALES`：1:200～1:800 每 100 一級，存在 `doc.meta.scale`，預設 200），一大格 `cell()` = N/100 m，所以改比例會改變圖面代表的實際公尺數，紙上大小不變。
+**固定圖面**：畫布不是無限延伸，而是一張固定的紙 `paper()`＝寬 `PAPER_C`（19）× 高 `PAPER_R`（17）個大格，從世界座標 (0,0) 起算。使用者在工具列選列印比例 1:N（`SCALES`：1:200～1:800 每 100 一級，存在 `doc.meta.scale`，預設 200），一大格 `cell()` = N/100 m，所以改比例會改變圖面代表的實際公尺數，紙上大小不變。
 - 新增、複製、貼上、拖曳物件時由 `clampIn()` 推回圖面內（`objBox()` 對圖形四周多算 1.2 m，留給外側尺寸數字）；不規則形的頂點也限制在圖面內。頂點編輯與改比例不會自動搬移物件，超出時工具列 `#outWarn` 顯示警告。
 - `clampView()` 在每次 `render()` 時限制平移，圖面不會被拖離畫面。
 - 文字大小以 1:200 為基準，所有文字（圖形內文字、邊長數字、文字標註）與相關外框估算都乘上 `txtK()` = N/200，各比例印出來的字一樣大（圖形內 4.5 mm）。新增會畫文字或估算文字寬度的地方也要乘上它。
@@ -51,7 +53,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `render()` 結尾會呼叫 `renderAreas()` 與 `placePopup()`，面積表與參數窗位置永遠和畫面同步。
 - 線寬使用 `vector-effect="non-scaling-stroke"`；文字和格線的線寬則以世界單位換算（例如 `1 / s`）。
 - 圖形內文字由 `shapeTextSVG()` 產生，包在 `<g data-label>` 內。圖形**已選取**時按住文字拖曳是 `drag.mode = 'label'`，只改 `lx`／`ly`；未選取時拖文字仍是移動圖形。屬性表單的「文字置中」清除偏移。內容依序為：標籤、卡序、`C造`、面積、`(H:)` 依序排列，沒填的略過，行距 1 m、字高 0.9 m。
-- 畫面上的比例尺由 `render()` 畫進工具列的 `#barSvg`（「圖面 xx × xx m」右邊），不壓在畫布上；PNG 匯出與列印則用 `scaleBarSVG()` 放在圖面下方的 `BAR_H` 區。
+- 畫面上的比例尺由 `render()` 用 `miniBarSVG()` 畫進工具列的 `#barBox`（「圖面 xx × xx m」右邊），不壓在畫布上；PNG 匯出用 `scaleBarSVG()` 放在圖面下方的 `BAR_H` 區；列印用 `miniBarSVG()` 放在標題列（見下方列印說明）。
 
 **參數窗**（`popup`）：雙擊圖形或文字標註後在旁邊顯示的 `#popup`（`popup` 存物件 id，圖形與文字共用 `nextId` 所以不會撞號）。開啟時 `renderProps()` 把屬性表單畫進 `#popup` 而非左側 `#props`（兩處 id 相同，不可同時存在），關閉時 `placePopup()` 會清空它。頂點編輯由屬性表單的「編輯頂點」按鈕進入。文字標註的輸入框旁有 `arrowBtns()` 產生的箭頭按鈕，點擊時插入游標處並觸發 `input` 事件以沿用既有存檔流程。
 
@@ -67,8 +69,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **已知限制**：沒有檢查多邊形的邊是否互相交叉。邊交叉的形狀（例如 8 字形）用 shoelace 算出的面積會是錯的。
 
-**同一份繪圖碼三處共用**：`contentSVG()` 同時供畫面、PNG 匯出（`drawingSVG(b, 60, 'gx')`）和 A4 列印（`buildPrint()`）使用。
-- `gridDefs(s, id)` 的 pattern id 在同一份 HTML 內必須唯一：畫面用 `g`，列印用 `gp`。
+**同一份繪圖碼三處共用**：`contentSVG()` 同時供畫面、PNG 匯出（`drawingSVG(b, 60, 'gx', cell())`，檔名為「稅籍編號_西元日期.png」，未填稅籍編號時只用日期）和 A4 列印（`buildPrint()`，呼叫 `drawingSVG(..., 'gp', cell(), false)` 不畫下方比例尺）使用。
+- `gridDefs(s, id, g)` 的 pattern id 在同一份 HTML 內必須唯一：畫面用 `g`，列印用 `gp`。
 - 列印版面依紙本房屋平面圖表單（範例掃描檔轉了 90°）轉正為 **A4 橫向**：`.sheet` 是 CSS grid，左欄標題列印稅籍編號（取代範例的「使用情形變更紀錄」），下方放 `calcLinesHTML()` 算式（每個卡序一列：`卡序：算式 + 算式 = 面積`，矩形為長×寬）（`FORMULA` 依圖形型別，不規則形只列面積）與 `adjPrintHTML()` 加減項目表，右欄是「房屋平面圖」標題與圖面。列印＝畫布上的圖面原樣輸出：依使用者選的比例印出整張 19 × 17 cm 圖面，比例尺用 `miniBarSVG()` 放在「房屋平面圖」標題列右側（與工具列共用），置中於右欄；超出圖面的內容由 `clipPath` 裁掉。改 `.sheet` 尺寸時要確認右欄仍放得下。
 - 方格（`gridDefs(s, id, g)`）一大格 `g` 公尺、分 5 小格，畫面、PNG、列印都傳 `cell()`，紙上一大格永遠是 1 cm（1:200 → 2 m，1:300 → 3 m，1:400 → 4 m … 1:800 → 8 m）。
 - 每公尺的 CSS px 為 `1000 / N / MM_PER_PX`（`MM_PER_PX = 25.4/96`）。實際列印時縮放必須選 100%，比例尺才準確。
