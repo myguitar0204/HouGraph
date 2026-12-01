@@ -131,6 +131,7 @@ input,select{font:inherit;font-size:15px;padding:7px 9px;border:1px solid var(--
       <input type="file" id="fileIn" accept=".json,application/json" hidden>
     </div>
     <p class="hint">畫布內容會自動暫存在此瀏覽器。列印時縮放請選「100%／實際大小」，比例尺才準確。</p>
+    <p class="hint" id="verInfo"></p>
     <datalist id="floorList"></datalist>
   </aside>
 
@@ -154,7 +155,9 @@ input,select{font:inherit;font-size:15px;padding:7px 9px;border:1px solid var(--
 <div id="print"></div>
 
 <script>
-const BASE = 40;            // 100% 時每公尺的像素
+// 版本資訊：每次發佈（push 到 main）前更新，並在 CHANGELOG.md 補一筆
+const VERSION = '3.0.0', VERSION_DATE = '2026-12-01';
+const BASE = 40;           // 100% 時每公尺的像素
 const RULER = 22;           // 刻度尺寬度 (px)
 const STORE = 'hougraph-v1';
 const $ = s => document.querySelector(s);
@@ -957,6 +960,7 @@ $('#printBtn').onclick = () => {
 };
 
 $('#txtArrows').innerHTML = arrowBtns('txtVal');
+$('#verInfo').textContent = `版本 v${VERSION}（${VERSION_DATE}）`;
 load();
 history = [JSON.stringify(doc)];
 $('#undoBtn').disabled = true;
