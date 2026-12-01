@@ -156,7 +156,7 @@ input,select{font:inherit;font-size:15px;padding:7px 9px;border:1px solid var(--
 
 <script>
 // 版本資訊：每次發佈（push 到 main）前更新，並在 CHANGELOG.md 補一筆
-const VERSION = '3.0.0', VERSION_DATE = '2026-12-01';
+const VERSION = '3.1.0', VERSION_DATE = '2026-12-01';
 const BASE = 40;           // 100% 時每公尺的像素
 const RULER = 22;           // 刻度尺寬度 (px)
 const STORE = 'hougraph-v1';
@@ -272,6 +272,42 @@ function centroid(P) {
   A /= 2;
   return { x: cx / (6 * A), y: cy / (6 * A), area: Math.abs(A) };
 }
+// ---- 內含圖形扣除：A 完全在 B 內（貼邊也算）且面積比 B 小，B 的面積自動扣掉 A；只扣直接包住的那一層 ----
+// 部分重疊視為拖拉時疊到，不影響計算
+const EPS = 1e-6;
+const orient = (a, b, p) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+const onSeg = (p, a, b) => Math.abs(orient(a, b, p)) < EPS
+  && Math.min(a[0], b[0]) - EPS <= p[0] && p[0] <= Math.max(a[0], b[0]) + EPS
+  && Math.min(a[1], b[1]) - EPS <= p[1] && p[1] <= Math.max(a[1], b[1]) + EPS;
+function ptIn(p, P) {         // 點在多邊形內或邊上
+  let inside = false;
+  for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+    const a = P[i], b = P[j];
+    if (onSeg(p, a, b)) return true;
+    if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;
+  }
+  return inside;
+}
+const crosses = (a, b, c, d) => {   // 兩線段在內部真正交叉（共線、端點相接不算）
+  const d1 = orient(c, d, a), d2 = orient(c, d, b), d3 = orient(a, b, c), d4 = orient(a, b, d);
+  return ((d1 > EPS && d2 < -EPS) || (d1 < -EPS && d2 > EPS)) && ((d3 > EPS && d4 < -EPS) || (d3 < -EPS && d4 > EPS));
+};
+function polyIn(A, B) {       // A 的頂點與各邊中點都在 B 內，且 A 的邊不穿出 B（凹多邊形如 L 形的缺角）
+  const E = P => P.map((a, i) => [a, P[(i + 1) % P.length]]);
+  if (!A.every(p => ptIn(p, B)) || !E(A).every(([a, b]) => ptIn([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], B))) return false;
+  return !E(A).some(([a, b]) => E(B).some(([c, d]) => crosses(a, b, c, d)));
+}
+// 回傳 Map：圖形 id → 直接包在它裡面的圖形 [{sh, area}]（area 為該內部圖形的外框面積）
+function holeMap() {
+  const S = doc.shapes.map(o => { const pts = geom(o).pts; return { o, pts, a: centroid(pts).area }; });
+  const inn = S.map(x => S.map(y => x !== y && x.a < y.a - EPS && polyIn(x.pts, y.pts)));   // inn[i][j]：i 在 j 內
+  const m = new Map(S.map(y => [y.o.id, []]));
+  S.forEach((x, i) => S.forEach((y, j) => {
+    if (inn[i][j] && !S.some((z, k) => inn[i][k] && inn[k][j])) m.get(y.o.id).push({ sh: x.o, area: x.a });
+  }));
+  return m;
+}
+const holeSub = (hm, sh) => hm.get(sh.id).reduce((s, h) => s + h.area, 0);
 
 // ---- 繪製（世界座標，單位 m）----
 const NS = 'vector-effect="non-scaling-stroke"';
@@ -298,8 +334,9 @@ function shapeTextSVG(sh, c) {
 }
 function contentSVG(showSel) {
   let out = '';
+  const hm = holeMap();
   for (const sh of doc.shapes) {
-    const g = geom(sh), c = centroid(g.pts);
+    const g = geom(sh), c0 = centroid(g.pts), c = { ...c0, area: c0.area - holeSub(hm, sh) };   // 圖形內顯示淨面積
     const on = showSel && selected && selected.kind === 'shape' && selected.id === sh.id;
     out += `<g data-sel="shape" data-id="${sh.id}">`
       + `<polygon points="${g.pts.join(' ')}" fill="${on ? 'rgba(37,99,235,.08)' : 'rgba(255,255,255,.01)'}" stroke="${on ? '#2563eb' : '#1e3050'}" stroke-width="${on ? 3 : 2}" ${NS}/>`
@@ -421,9 +458,9 @@ function placePopup() {
 }
 // 依樓層分組；同樓層內標籤相同者合併面積
 function areaGroups() {
-  const floors = new Map();
+  const floors = new Map(), hm = holeMap();
   for (const sh of doc.shapes) {
-    const f = sh.floor || '未填卡序', a = centroid(geom(sh).pts).area;
+    const f = sh.floor || '未填卡序', a = centroid(geom(sh).pts).area - holeSub(hm, sh);
     if (!floors.has(f)) floors.set(f, new Map());
     const m = floors.get(f), key = sh.label || '#' + sh.id;
     const r = m.get(key) || { label: sh.label || '（未標籤）', area: 0, ids: [] };
@@ -531,7 +568,10 @@ function renderProps() {
       + `<p class="hint" id="propArea"></p><p class="hint">拖曳圖形內的文字可調整文字位置</p><p class="err" id="propErr"></p>`
       + `<div class="row"><button class="btn" id="vtxBtn">編輯頂點</button><button class="btn" id="rotBtn">旋轉 90°</button><button class="btn" id="dupBtn">複製</button>`
       + `<button class="btn" id="lblReset"${o.lx || o.ly ? '' : ' disabled title="文字已在圖形中央"'}>文字置中</button><button class="btn danger" id="delBtn">刪除</button></div>`;
-    const showArea = () => $('#propArea').textContent = `面積：${centroid(geom(o).pts).area.toFixed(2)} m²`;
+    const showArea = () => {
+      const a = centroid(geom(o).pts).area, sub = holeSub(holeMap(), o);
+      $('#propArea').textContent = `面積：${(a - sub).toFixed(2)} m²` + (sub ? `（${a.toFixed(2)} 扣除內部圖形 ${sub.toFixed(2)}）` : '');
+    };
     showArea();
     $('#propFields').addEventListener('input', e => {
       if (e.target.id === 'propLabel') o.label = e.target.value.trim();
@@ -936,12 +976,14 @@ const FORMULA = {
   L: p => `${fmt(p.W)}×${fmt(p.H)}−${fmt(p.cw)}×${fmt(p.ch)}`,
 };
 function calcLinesHTML() {
-  const groups = areaGroups();
+  const groups = areaGroups(), hm = holeMap();
+  // 圖形算式；有內部圖形時接「−內部算式」，內部算式本身含減號（L 形）時加括號
+  const term = sh => { const f = FORMULA[sh.type]; return f ? f(sh.params) : centroid(geom(sh).pts).area.toFixed(2); };
   let h = '', total = 0;
   for (const g of groups) {                    // 每個卡序一列：卡序：算式 + 算式 = 面積
     const terms = g.rows.flatMap(r => r.ids).map(id => {
-      const sh = doc.shapes.find(o => o.id === id), f = FORMULA[sh.type];
-      return f ? f(sh.params) : centroid(geom(sh).pts).area.toFixed(2);
+      const sh = doc.shapes.find(o => o.id === id);
+      return term(sh) + hm.get(id).map(x => { const t = term(x.sh); return '−' + (t.includes('−') ? `(${t})` : t); }).join('');
     });
     h += `<div>${esc(g.floor)}：${terms.join(' + ')} = ${g.sub.toFixed(2)}</div>`;
     total += g.sub;

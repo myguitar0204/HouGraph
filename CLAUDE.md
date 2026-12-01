@@ -77,6 +77,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 方格（`gridDefs(s, id, g)`）一大格 `g` 公尺、分 5 小格，畫面、PNG、列印都傳 `cell()`，紙上一大格永遠是 1 cm（1:200 → 2 m，1:300 → 3 m，1:400 → 4 m … 1:800 → 8 m）。
 - 每公尺的 CSS px 為 `1000 / N / MM_PER_PX`（`MM_PER_PX = 25.4/96`）。實際列印時縮放必須選 100%，比例尺才準確。
 
+**內含圖形扣除**：`holeMap()` 找出每個圖形「直接」包住的圖形（A 的頂點與邊中點都在 B 內或邊上、A 的邊不穿出 B、且 A 面積較小），B 的淨面積 = 外框面積 − 這些內部圖形的外框面積（`holeSub()`）。前提是各樓層不會疊在同一位置畫（使用者確認過）；部分重疊視為拖拉疊到，不扣。圖形內文字、`areaGroups()`、屬性區、`calcLinesHTML()` 都用淨面積；凡是要顯示或加總面積的地方都要扣，不能直接用 `centroid().area`。
+
 **面積分組**：`areaGroups()` 先依 `floor` 分組（`floor` 欄位在畫面上叫「卡序」，程式內名稱沿用 `floor` 以相容舊存檔），以數字感知排序（1F < 2F < 10F）。`areaGroups()` 內部仍依 `label` 細分 `rows`，但面積表與列印算式都是**每個卡序一列**，不顯示標籤。
 
 **CSS**：新增 class 前先搜尋是否撞名。曾發生面積表的 `.sub` 套到頁首副標題樣式的情況。
