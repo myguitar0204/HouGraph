@@ -118,6 +118,11 @@ input,select{font:inherit;font-size:15px;padding:7px 9px;border:1px solid var(--
     </div>
 
 
+    <div id="propsSec" hidden>
+      <h2>選取物件</h2>
+      <div class="card" id="props"></div>
+    </div>
+
     <h2>面積計算</h2>
     <div class="card" id="areas"></div>
 
@@ -553,7 +558,7 @@ $('#txtBtn').addEventListener('click', () => {
   doc.texts.push(t); select({ kind: 'text', id: t.id }); save();
 });
 
-// ---- 選取物件屬性（參數窗）----
+// ---- 選取物件屬性（左側／參數窗）----
 function select(sel) {
   selected = sel;
   if (!sel || sel.kind !== 'shape' || sel.id !== editing) { editing = null; activeV = null; }
@@ -561,11 +566,14 @@ function select(sel) {
   updateDrawHint(); renderProps(); render();
 }
 function renderProps() {
-  // 屬性表單只畫在雙擊開啟的參數窗內（左側不再有屬性區）
+  // 單擊選取時屬性表單畫在左側；雙擊開參數窗時改畫在參數窗內（兩處 id 相同，不可同時存在），左側整塊隱藏
   const pop = popup !== null && selected && selected.id === popup;
-  const box = $('#popup'), o = findObj(selected);
+  const o = findObj(selected);
   if (!o) selected = null;
-  if (!pop || !o) return;
+  $('#propsSec').hidden = !o || pop;           // 沒選取或參數窗開啟時不顯示左側區塊
+  if (!o || pop) $('#props').innerHTML = '';
+  if (!o) return;
+  const box = pop ? $('#popup') : $('#props');
   const closeBtn = pop ? '<button class="btn" id="popClose" style="float:right;padding:0 8px" title="關閉 (Esc)">×</button>' : '';
   if (selected.kind === 'shape') {
     const d = SHAPES[o.type];
