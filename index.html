@@ -110,15 +110,13 @@ input,select{font:inherit;font-size:15px;padding:7px 9px;border:1px solid var(--
     <div class="card">
       <div class="fields">
         <label>文字（如 1F、H=3.2）<input id="txtVal" placeholder="1F"></label>
-        <label>字高 (m)<input id="txtSize" type="number" step="0.1" value="0.6"></label>
+        <label>字高 (m)<input id="txtSize" type="number" step="0.1" value="1"></label>
         <div class="full arrows" id="txtArrows"></div>
       </div>
       <button class="btn primary" id="txtBtn">加入文字</button>
       <p class="err" id="txtErr"></p>
     </div>
 
-    <h2>選取物件</h2>
-    <div class="card" id="props"></div>
 
     <h2>面積計算</h2>
     <div class="card" id="areas"></div>
@@ -161,7 +159,7 @@ input,select{font:inherit;font-size:15px;padding:7px 9px;border:1px solid var(--
 
 <script>
 // 版本資訊：每次發佈（push 到 main）前更新，並在 CHANGELOG.md 補一筆
-const VERSION = '3.2.0', VERSION_DATE = '2026-12-01';
+const VERSION = '3.3.0', VERSION_DATE = '2026-12-02';
 const BASE = 40;           // 100% 時每公尺的像素
 const RULER = 22;           // 刻度尺寬度 (px)
 const STORE = 'hougraph-v1';
@@ -555,7 +553,7 @@ $('#txtBtn').addEventListener('click', () => {
   doc.texts.push(t); select({ kind: 'text', id: t.id }); save();
 });
 
-// ---- 左側：選取物件屬性 ----
+// ---- 選取物件屬性（參數窗）----
 function select(sel) {
   selected = sel;
   if (!sel || sel.kind !== 'shape' || sel.id !== editing) { editing = null; activeV = null; }
@@ -563,11 +561,11 @@ function select(sel) {
   updateDrawHint(); renderProps(); render();
 }
 function renderProps() {
-  // 參數窗開啟時，屬性表單改畫在參數窗內（id 不重複），左側只留提示
+  // 屬性表單只畫在雙擊開啟的參數窗內（左側不再有屬性區）
   const pop = popup !== null && selected && selected.id === popup;
-  const box = pop ? $('#popup') : $('#props'), o = findObj(selected);
-  if (!o) { selected = null; box.innerHTML = '<p class="hint" style="margin:0">點選畫布上的圖形或文字即可編輯。</p>'; return; }
-  if (pop) $('#props').innerHTML = '<p class="hint" style="margin:0">正在畫布上的參數窗編輯。</p>';
+  const box = $('#popup'), o = findObj(selected);
+  if (!o) selected = null;
+  if (!pop || !o) return;
   const closeBtn = pop ? '<button class="btn" id="popClose" style="float:right;padding:0 8px" title="關閉 (Esc)">×</button>' : '';
   if (selected.kind === 'shape') {
     const d = SHAPES[o.type];
@@ -990,7 +988,7 @@ function renderMeta() {
   $('#metaFields').innerHTML = META.map(([k, lab]) =>
     `<label${k === 'addr' ? ' class="full"' : ''}>${lab}<input data-meta="${k}" value="${esc(m[k] || '')}"></label>`).join('')
     + `<div class="full"><div style="display:flex;justify-content:space-between;align-items:center;margin:4px 0 6px">`
-    + `<span style="font-size:13px;color:var(--muted)">加減項目：</span><button class="btn" id="adjAdd">＋ 新增欄位</button></div>`
+    + `<span style="font-size:13px;color:var(--muted)">加減項目：</span><button class="btn" id="adjAdd">＋ 新增卡序資料</button></div>`
     + `<div style="overflow-x:auto"><table class="adj"><tr><th></th>`
     + cols.map((c, j) => `<th><input data-adjname="${j}" value="${esc(c.name)}" placeholder="1A"><button class="btn" data-adjdel="${j}" title="刪除此欄">×</button></th>`).join('')
     + `</tr>` + ADJ.map((t, i) => `<tr><td>${t}</td>`

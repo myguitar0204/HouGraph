@@ -58,7 +58,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 圖形內文字由 `shapeTextSVG()` 產生，包在 `<g data-label>` 內。圖形**已選取**時按住文字拖曳是 `drag.mode = 'label'`，只改 `lx`／`ly`；未選取時拖文字仍是移動圖形。屬性表單的「文字置中」清除偏移。內容依序為：標籤、卡序、`C造`、面積、`(H:)` 依序排列，沒填的略過，行距 1 m、字高 0.9 m。
 - 畫面上的比例尺由 `render()` 用 `miniBarSVG()` 畫進工具列的 `#barBox`（「圖面 xx × xx m」右邊），不壓在畫布上；PNG 匯出用 `scaleBarSVG()` 放在圖面下方的 `BAR_H` 區；列印用 `miniBarSVG()` 放在標題列（見下方列印說明）。
 
-**參數窗**（`popup`）：雙擊圖形或文字標註後在旁邊顯示的 `#popup`（`popup` 存物件 id，圖形與文字共用 `nextId` 所以不會撞號）。開啟時 `renderProps()` 把屬性表單畫進 `#popup` 而非左側 `#props`（兩處 id 相同，不可同時存在），關閉時 `placePopup()` 會清空它。頂點編輯由屬性表單的「編輯頂點」按鈕進入。文字標註的輸入框旁有 `arrowBtns()` 產生的箭頭按鈕，點擊時插入游標處並觸發 `input` 事件以沿用既有存檔流程。
+**參數窗**（`popup`）：雙擊圖形或文字標註後在旁邊顯示的 `#popup`（`popup` 存物件 id，圖形與文字共用 `nextId` 所以不會撞號）。屬性表單只存在參數窗內（左側已無屬性區）：`renderProps()` 只在參數窗開啟時把表單畫進 `#popup`，其餘情況不畫；關閉時 `placePopup()` 會清空它。單擊只是選取（可拖曳、Delete 刪除）。頂點編輯由屬性表單的「編輯頂點」按鈕進入。文字標註的輸入框旁有 `arrowBtns()` 產生的箭頭按鈕，點擊時插入游標處並觸發 `input` 事件以沿用既有存檔流程。
 
 **快捷鍵**（`document` 的 `keydown`，焦點在輸入框時一律不攔截）：Ctrl+Z 復原、Ctrl+C／V 複製貼上選取物件（`clip` 存複製當下的 JSON，每次貼上錯開 1 m）、Delete 刪除、Esc 依序關閉參數窗／結束頂點編輯。
 
