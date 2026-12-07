@@ -38,9 +38,9 @@ html,body{margin:0;height:100%;font-family:"Microsoft JhengHei","Noto Sans TC",s
 h1{font-size:22px;margin:0 0 4px}
 .sub{color:var(--muted);font-size:14px;margin:0 0 6px;padding-bottom:14px;border-bottom:1px solid var(--line)}
 h2{font-size:15px;margin:20px 0 10px}
-.tpls{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:10px}
-.tpl{font:inherit;border:1px solid var(--line);background:#fff;border-radius:10px;padding:10px 4px 8px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:14px;color:var(--text)}
-.tpl svg{width:36px;height:24px;fill:none;stroke:var(--navy);stroke-width:2}
+.tpls{display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:8px}
+.tpl{font:inherit;border:1px solid var(--line);background:#fff;border-radius:8px;padding:8px 3px 6px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;color:var(--text)}
+.tpl svg{width:27px;height:18px;fill:none;stroke:var(--navy);stroke-width:2}
 .tpl.on{border:2px solid var(--navy);background:#eef1f6}
 .card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px;margin-top:12px}
 .card h3{margin:0 0 10px;font-size:15px}
@@ -164,7 +164,7 @@ input,select{font:inherit;font-size:15px;padding:7px 9px;border:1px solid var(--
 
 <script>
 // 版本資訊：每次發佈（push 到 main）前更新，並在 CHANGELOG.md 補一筆
-const VERSION = '3.3.0', VERSION_DATE = '2026-12-02';
+const VERSION = '3.4.0', VERSION_DATE = '2026-12-07';
 const BASE = 40;           // 100% 時每公尺的像素
 const RULER = 22;           // 刻度尺寬度 (px)
 const STORE = 'hougraph-v1';
@@ -188,10 +188,24 @@ const SHAPES = {
     fields:[['a','上底 A (m)',3],['b','下底 B (m)',5],['h','高 H (m)',4]],
     pts:p=>{ const o=(p.b-p.a)/2; return [[o,0],[o+p.a,0],[p.b,p.h],[0,p.h]]; },
     dims:p=>{ const o=(p.b-p.a)/2, r=Math.max(p.b,o+p.a); return [[[o,0],[o+p.a,0],p.a],[[p.b,p.h],[0,p.h],p.b],[[r,0],[r,p.h],p.h]]; } },
-  tri: { name:'三角形', icon:'<polygon points="6,4 30,20 6,20"/>',
+  // 直角梯形：只有一邊是斜線。rtrap 左邊垂直、右邊斜；ltrap 右邊垂直、左邊斜
+  rtrap: { name:'右斜直角梯形', icon:'<polygon points="5,4 20,4 31,20 5,20"/>',
+    fields:[['a','上底 A (m)',3],['b','下底 B (m)',5],['h','高 H (m)',4]],
+    pts:p=>[[0,0],[p.a,0],[p.b,p.h],[0,p.h]],
+    dims:p=>[[[0,0],[p.a,0],p.a],[[p.b,p.h],[0,p.h],p.b],[[0,p.h],[0,0],p.h]] },
+  ltrap: { name:'左斜直角梯形', icon:'<polygon points="16,4 31,4 31,20 5,20"/>',
+    fields:[['a','上底 A (m)',3],['b','下底 B (m)',5],['h','高 H (m)',4]],
+    pts:p=>{ const r=Math.max(p.a,p.b); return [[r-p.a,0],[r,0],[r,p.h],[r-p.b,p.h]]; },
+    dims:p=>{ const r=Math.max(p.a,p.b); return [[[r-p.a,0],[r,0],p.a],[[r,p.h],[r-p.b,p.h],p.b],[[r,0],[r,p.h],p.h]]; } },
+  // 直角三角形：tri 直角在左下（斜邊在右）；ltri 直角在右下（斜邊在左）
+  tri: { name:'右斜三角形', icon:'<polygon points="6,4 30,20 6,20"/>',
     fields:[['b','底 B (m)',4],['h','高 H (m)',3]],
     pts:p=>[[0,0],[p.b,p.h],[0,p.h]],
     dims:p=>[[[p.b,p.h],[0,p.h],p.b],[[0,p.h],[0,0],p.h]] },
+  ltri: { name:'左斜三角形', icon:'<polygon points="30,4 30,20 6,20"/>',
+    fields:[['b','底 B (m)',4],['h','高 H (m)',3]],
+    pts:p=>[[p.b,0],[p.b,p.h],[0,p.h]],
+    dims:p=>[[[p.b,p.h],[0,p.h],p.b],[[p.b,0],[p.b,p.h],p.h]] },
   para: { name:'平行四邊形', icon:'<polygon points="11,4 31,4 25,20 5,20"/>',
     fields:[['b','底 B (m)',5],['h','高 H (m)',3],['o','偏移 O (m)',1]],
     pts:p=>[[p.o,0],[p.o+p.b,0],[p.b,p.h],[0,p.h]],
@@ -1040,7 +1054,10 @@ const FORMULA = {
   rect: p => `${fmt(p.h)}×${fmt(p.w)}`,      // 長×寬
   square: p => `${fmt(p.s)}×${fmt(p.s)}`,
   trap: p => `(${fmt(p.a)}+${fmt(p.b)})×${fmt(p.h)}÷2`,
+  rtrap: p => `(${fmt(p.a)}+${fmt(p.b)})×${fmt(p.h)}÷2`,
+  ltrap: p => `(${fmt(p.a)}+${fmt(p.b)})×${fmt(p.h)}÷2`,
   tri: p => `${fmt(p.b)}×${fmt(p.h)}÷2`,
+  ltri: p => `${fmt(p.b)}×${fmt(p.h)}÷2`,
   para: p => `${fmt(p.b)}×${fmt(p.h)}`,
   L: p => `${fmt(p.W)}×${fmt(p.H)}−${fmt(p.cw)}×${fmt(p.ch)}`,
 };

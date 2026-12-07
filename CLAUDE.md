@@ -6,11 +6,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 房屋平面圖繪圖工具：取代手工在方格紙上畫房屋平面圖並計算面積的工作。介面採左右分欄：左側是圖形範本按鈕與輸入欄位，右側是方格畫布。整個應用就是單一檔案 `index.html`（HTML + CSS + 原生 JS + SVG），沒有建置步驟、沒有外部依賴，UI 文字一律繁體中文。
 
-**分支與部署**：`main` 是固定圖面、使用者自選比例的版本（下方「固定圖面」，由 `fixed-canvas` 合併而來），由 GitHub Pages 從 `main` 根目錄直接發佈，push 到 `main` 即更新線上版。舊的自動挑比例版本（無限畫布，列印時自動選 1:200／1:300／1:400）保留在 tag `v2-auto-scale`。`versions/` 存放舊版的完整 `index.html`（`v1-auto-scale.html`、`v2-auto-scale.html`，取自同名 tag），只供參考與展示，不再維護；唯一改動是 `STORE` 改成各自的 localStorage key，避免在同一網域下與正式版互相覆蓋暫存。
+**分支與部署**：`main` 是固定圖面、使用者自選比例的版本（下方「固定圖面」，由 `fixed-canvas` 合併而來），由 GitHub Pages 從 `main` 根目錄直接發佈，push 到 `main` 即更新線上版。舊的自動挑比例版本（無限畫布，列印時自動選 1:200／1:300／1:400）保留在 tag `v2-auto-scale`。`versions/` 存放舊版的完整 `index.html`（`v1-auto-scale.html`、`v2-auto-scale.html`，取自同名 tag），只供參考與展示，不再維護；唯一改動是 `STORE` 改成各自的 localStorage key，避免在同一網域下與正式版互相覆蓋暫存。push 前先 `git fetch`：使用者會直接在 GitHub 網頁上改檔（例如 README），遠端可能多出 commit，要先 rebase。
 
-**版本資訊**：`index.html` 開頭的 `VERSION`／`VERSION_DATE` 是唯一來源，顯示在左側面板最下方（`#verInfo`）。每次發佈到 `main` 前依 `CHANGELOG.md` 的規則升版號，並在 `CHANGELOG.md` 補一筆。
+**版本資訊**：`index.html` 開頭的 `VERSION`／`VERSION_DATE` 是唯一來源，顯示在左側面板最下方（`#verInfo`）。每次發佈到 `main` 前依 `CHANGELOG.md` 的規則升版號，並在 `CHANGELOG.md` 補一筆。改到使用者看得到的行為時，同步更新使用手冊 `manual.html`（使用者篇 §1–15、維護篇 §16）與 `README.md` 的功能列表。
 
-**這是 Public repo**：清查單照片（`*.jpg`）只留在本機，已由 `.gitignore` 排除。不要把實際案件資料（稅籍編號、坐落地址）、機關內部路徑或作業細節寫進程式、範例或本檔。
+**這是 Public repo**：清查單照片（`*.jpg`）、表單 PDF 與截圖（`截圖/`、`螢幕擷取畫面*.png`，可能含稅籍編號）只留在本機，已由 `.gitignore` 排除；`git add` 只加指定檔案，不用 `git add .`。不要把實際案件資料（稅籍編號、坐落地址）、機關內部路徑或作業細節寫進程式、範例或本檔。
 
 ## 執行與測試
 
@@ -23,6 +23,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 沒有自動化測試，靠 Playwright 驗證。注意：
   - 用 `dispatchEvent(new PointerEvent(...))` 模擬拖曳會因 `setPointerCapture` 找不到 active pointer 而失敗，拖曳要用 `page.mouse`。
   - 目標元素必須在 viewport 內，滑鼠事件才會命中。
+  - 屬性表單的按鈕（`#rotBtn`、`#vtxBtn` 等）在參數窗開啟時位於 `#popup`，否則在左側 `#props`；要測參數窗可用 `popup = id; select({kind:'shape', id})`。
+  - 雙擊開參數窗後焦點會落在窗內輸入框，此時 `keydown` 不攔截，Delete／Esc 無效；測快捷鍵前先 `document.activeElement.blur()`。
   - 驗證面積要拿已知答案比對（例如 4.7×19 = 89.30），不能只看有沒有輸出。
   - 測完要刪掉 Playwright 在專案目錄產生的 `.playwright-mcp/`。
 
