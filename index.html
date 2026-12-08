@@ -79,6 +79,7 @@ input,select{font:inherit;font-size:15px;padding:7px 9px;border:1px solid var(--
   .ptax{letter-spacing:0;color:#000;font-size:13px}
   .pbar{position:absolute;right:3mm;top:50%;transform:translateY(-50%);display:flex;align-items:center;gap:2mm;letter-spacing:0;font-size:11px;color:#1e3050}
   .sl{display:flex;flex-direction:column;padding:2mm}
+  .pinfo{font-size:12px;line-height:1.6;border-bottom:1px solid #7aa33a;padding-bottom:1mm;margin-bottom:1mm;word-break:break-all}
   .calc{flex:1;overflow:hidden;line-height:1.6}
   .calc .pt{font-weight:bold;border-top:1px solid #7aa33a;margin-top:1mm;padding-top:1mm}
   .padj-t{color:#4d7a1f;margin:2mm 0 1mm}
@@ -164,7 +165,7 @@ input,select{font:inherit;font-size:15px;padding:7px 9px;border:1px solid var(--
 
 <script>
 // 版本資訊：每次發佈（push 到 main）前更新，並在 CHANGELOG.md 補一筆
-const VERSION = '3.4.0', VERSION_DATE = '2026-12-07';
+const VERSION = '3.5.0', VERSION_DATE = '2026-12-08';
 const BASE = 40;           // 100% 時每公尺的像素
 const RULER = 22;           // 刻度尺寬度 (px)
 const STORE = 'hougraph-v1';
@@ -1040,11 +1041,14 @@ function buildPrint() {
   const N = scaleN(), { w, h } = paper();
   const s = 1000 / N / MM_PER_PX;     // 每公尺的 CSS px，使列印尺寸符合 1:N
   const bb = { minX: 0, minY: 0, maxX: w, maxY: h };
-  const taxNo = esc((doc.meta || {}).taxNo || '');
+  const m = doc.meta || {}, taxNo = esc(m.taxNo || '');
+  // 稅籍編號下方：有填才印房屋坐落、繪製日期
+  const info = [['addr', '房屋坐落'], ['date', '繪製日期']].filter(([k]) => (m[k] || '').trim())
+    .map(([k, lab]) => `<div>${lab}：${esc(m[k].trim())}</div>`).join('');
   $('#print').innerHTML = `<div class="sheet">`
     + `<div class="sh ptax">稅籍編號：${taxNo}</div>`
     + `<div class="sh st">房屋平面圖<span class="pbar">比例尺 1:${N}${miniBarSVG(s)}</span></div>`
-    + `<div class="sl"><div class="calc">${calcLinesHTML()}</div>`
+    + `<div class="sl">${info ? `<div class="pinfo">${info}</div>` : ''}<div class="calc">${calcLinesHTML()}</div>`
     + `<div class="padj-t">符合作業要點＿＿條第＿＿點加減項目</div>${adjPrintHTML()}</div>`
     + `<div class="sd">${drawingSVG(bb, s, 'gp', cell(), false)}</div></div>`;
   return true;
