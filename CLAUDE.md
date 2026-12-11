@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 房屋平面圖繪圖工具：取代手工在方格紙上畫房屋平面圖並計算面積的工作。介面採左右分欄：左側是圖形範本按鈕與輸入欄位，右側是方格畫布。整個應用就是單一檔案 `index.html`（HTML + CSS + 原生 JS + SVG），沒有建置步驟、沒有外部依賴，UI 文字一律繁體中文。
 
-**分支與部署**：`main` 是固定圖面、使用者自選比例的版本（下方「固定圖面」，由 `fixed-canvas` 合併而來），由 GitHub Pages 從 `main` 根目錄直接發佈，push 到 `main` 即更新線上版。舊的自動挑比例版本（無限畫布，列印時自動選 1:200／1:300／1:400）保留在 tag `v2-auto-scale`。`versions/` 存放舊版的完整 `index.html`（`v1-auto-scale.html`、`v2-auto-scale.html`，取自同名 tag），只供參考與展示，不再維護；唯一改動是 `STORE` 改成各自的 localStorage key，避免在同一網域下與正式版互相覆蓋暫存。push 前先 `git fetch`：使用者會直接在 GitHub 網頁上改檔（例如 README），遠端可能多出 commit，要先 rebase。
+**分支與部署**：`main` 是固定圖面、使用者自選比例的版本（下方「固定圖面」，由 `fixed-canvas` 合併而來），由 GitHub Pages 從 `main` 根目錄直接發佈，push 到 `main` 即更新線上版。舊的自動挑比例版本（無限畫布，列印時自動選 1:200／1:300／1:400）保留在 tag `v2-auto-scale`。`versions/` 存放各版的完整 `index.html`（`v1-auto-scale.html`、`v2-auto-scale.html` 取自同名 tag；v3.4.0 起每版一份 `房屋平面圖繪圖工具_v版本號_日期.html`，見下方版本資訊），只供參考與展示，不再維護；唯一改動是 `STORE` 改成各自的 localStorage key，避免在同一網域下與正式版互相覆蓋暫存。push 前先 `git fetch`：使用者會直接在 GitHub 網頁上改檔（例如 README），遠端可能多出 commit，要先 rebase。
 
 **版本資訊**：`index.html` 開頭的 `VERSION`／`VERSION_DATE` 是唯一來源，顯示在左側面板最下方（`#verInfo`）。每次發佈到 `main` 前依 `CHANGELOG.md` 的規則升版號，並在 `CHANGELOG.md` 補一筆。升版後把當時的 `index.html` 另存為 `versions/房屋平面圖繪圖工具_v<版本號>_<VERSION_DATE 去掉連字號>.html`（例如 `房屋平面圖繪圖工具_v3.4.0_20261207.html`，使用者指定的檔名），唯一改動是 `STORE` 改成 `'hougraph-v<版本號>'`。改到使用者看得到的行為時，同步更新使用手冊 `manual.html`（使用者篇 §1–15、維護篇 §16）與 `README.md` 的功能列表。
 
@@ -40,13 +40,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 **圖形登錄表 `SHAPES`**：每種圖形定義 `fields`（輸入欄位，`[key, 顯示名稱, 預設值]`；顯示名稱可改，key 不可改，否則舊存檔讀不到）、`pts(p)`（頂點）、`dims(p)`（尺寸標示 `[起點, 終點, 數值]`）。
 - 頂點必須是**畫面上的順時針**（shoelace 和為正）。`dimSVG()` 只畫數字（不畫尺寸線），放在行進方向的左手法線 `(dy, -dx)` 側，外推距離依文字半寬／半高計算；只有順時針時才會在圖形外側。不規則形（`poly`）完成繪製時，若方向相反會反轉。
 - `geom(sh)` 先以 90° 為單位旋轉（`rot` 0–3），再把外框左上角對齊到 `(sh.x, sh.y)`。面積與形心由 `centroid()`（shoelace）計算，所有圖形共用。
-- 新增圖形種類只需加一筆登錄，再在 `validate()` 補檢查條件。
+- 新增圖形種類只需加一筆登錄（範本按鈕由 `SHAPES` 自動產生，順序即登錄順序），在 `validate()` 補檢查條件，並在 `FORMULA` 補列印算式（沒補就只列面積）。左右鏡像的版本是各自一筆登錄（`rtrap`／`ltrap`、`tri`／`ltri`），不是用參數切換。
 - `poly`（不規則形）與 `ortho`（直角不規則形）都以 `params.pts` 儲存、在畫布上逐點繪製，程式中以 `isFree(type)` 判斷，不會被 `toPoly()` 轉換。`ortho` 的每條邊必須水平或垂直：`drawPoint()` 一律鎖定水平/垂直，`orthoClose()` 在完成時補直角接回起點，頂點編輯走 `drag.ortho`（`'vertex'` 連動前後鄰點、`'edge'` 平移整條邊），放開時 `cleanPts()` 合併重疊與共線點；不允許刪除單一頂點。
 
 **文件模型 `doc`**：
 - `shapes: [{id, type, params, label, floor, fh, struct, x, y, rot, lx, ly}]`，`lx`／`ly` 是圖形內文字相對形心的偏移（m，選填，旋轉時跟著轉 90°），`struct` 為房屋構造代號（選填，選項見 `STRUCTS`，來源為附表二 PDF），畫布圖形內以 `C造` 顯示，`fh` 為樓高（m，選填），只在畫布圖形內以 `(H:3.2)` 顯示，`poly` 的 `params.pts` 是相對座標
 - `texts: [{id, text, size, x, y}]`，`size` 為公尺
-- `meta`（列印表頭）、`nextId`；`meta.adjCols = [{name, checks}]` 是「加減項目」表格的欄位（使用者自行新增，如 1A、1B），`checks` 為勾選的 `ADJ` 索引，最下列顯示 `R` + 勾選數 × 10。`ADJ` 只能在尾端新增，不可調整順序或刪除
+- `meta`（列印表頭，欄位見 `META`：`taxNo` 稅籍編號、`addr` 房屋坐落、`drawer` 繪製人員、`date` 繪製日期，都是自由文字；`scale` 列印比例）、`nextId`；`meta.adjCols = [{name, checks}]` 是「加減項目」表格的欄位（使用者自行新增，如 1A、1B），`checks` 為勾選的 `ADJ` 索引，最下列顯示 `R` + 勾選數 × 10。`ADJ` 只能在尾端新增，不可調整順序或刪除
 
 存在 `localStorage` 的 `hougraph-v1`，左側面板寬度存在 `hougraph-v1-side`。JSON 存檔、開檔的格式也是 `doc`。
 
@@ -76,7 +76,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **同一份繪圖碼三處共用**：`contentSVG()` 同時供畫面、PNG 匯出（`drawingSVG(b, 60, 'gx', cell())`，檔名為「稅籍編號_西元日期.png」，未填稅籍編號時只用日期）和 A4 列印（`buildPrint()`，呼叫 `drawingSVG(..., 'gp', cell(), false)` 不畫下方比例尺）使用。
 - `gridDefs(s, id, g)` 的 pattern id 在同一份 HTML 內必須唯一：畫面用 `g`，列印用 `gp`。
-- 列印版面依紙本房屋平面圖表單（範例掃描檔轉了 90°）轉正為 **A4 橫向**：`.sheet` 是 CSS grid，左欄標題列印稅籍編號（取代範例的「使用情形變更紀錄」），下方放 `calcLinesHTML()` 算式（每個卡序一列：`卡序：算式 + 算式 = 面積`，矩形為長×寬）（`FORMULA` 依圖形型別，不規則形只列面積）與 `adjPrintHTML()` 加減項目表，右欄是「房屋平面圖」標題與圖面。列印＝畫布上的圖面原樣輸出：依使用者選的比例印出整張 19 × 17 cm 圖面，比例尺用 `miniBarSVG()` 放在「房屋平面圖」標題列右側（與工具列共用），置中於右欄；超出圖面的內容由 `clipPath` 裁掉。改 `.sheet` 尺寸時要確認右欄仍放得下。
+- 列印版面依紙本房屋平面圖表單（範例掃描檔轉了 90°）轉正為 **A4 橫向**：`.sheet` 是 CSS grid，左欄標題列印稅籍編號（取代範例的「使用情形變更紀錄」），下方先放 `.pinfo`（房屋坐落、繪製日期，有填才印；`drawer` 不印），再放 `calcLinesHTML()` 算式（每個卡序一列：`卡序：算式 + 算式 = 面積`，矩形為長×寬）（`FORMULA` 依圖形型別，不規則形只列面積）與 `adjPrintHTML()` 加減項目表，右欄是「房屋平面圖」標題與圖面。列印＝畫布上的圖面原樣輸出：依使用者選的比例印出整張 19 × 17 cm 圖面，比例尺用 `miniBarSVG()` 放在「房屋平面圖」標題列右側（與工具列共用），置中於右欄；超出圖面的內容由 `clipPath` 裁掉。改 `.sheet` 尺寸時要確認右欄仍放得下。
 - 方格（`gridDefs(s, id, g)`）一大格 `g` 公尺、分 5 小格，畫面、PNG、列印都傳 `cell()`，紙上一大格永遠是 1 cm（1:200 → 2 m，1:300 → 3 m，1:400 → 4 m … 1:800 → 8 m）。
 - 每公尺的 CSS px 為 `1000 / N / MM_PER_PX`（`MM_PER_PX = 25.4/96`）。實際列印時縮放必須選 100%，比例尺才準確。
 
