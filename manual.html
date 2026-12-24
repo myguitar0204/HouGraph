@@ -77,7 +77,7 @@ figcaption{font-size:13px;color:var(--muted);margin-top:4px}
 </nav>
 <main>
 <h1>房屋平面圖繪圖工具　使用手冊</h1>
-<p class="lead">適用版本：v3.5.0（2026-12-08）固定圖面、可自選比例版。目前版本號顯示在工具左側面板最下方。</p>
+<p class="lead">適用版本：v3.6.0（2026-12-24）固定圖面、可自選比例版。目前版本號顯示在工具左側面板最下方。</p>
 
 <h2 id="intro" class="first">1. 系統簡介</h2>
 <p>本工具用來取代「在方格紙上手繪房屋平面圖並計算面積」的作業。在電腦上選圖形、輸入尺寸，系統就會自動標上邊長、算出面積，最後依表單格式印成 A4 橫向的房屋平面圖。</p>
@@ -191,12 +191,24 @@ figcaption{font-size:13px;color:var(--muted);margin-top:4px}
   <tr><th style="width:22%">按鈕</th><th>功能</th></tr>
   <tr><td>編輯頂點</td><td>進入頂點編輯模式（見第 8 節）</td></tr>
   <tr><td>旋轉 90°</td><td>圖形順時針轉 90°</td></tr>
+  <tr><td>旋轉角度 (°)</td><td>輸入欄位，可填任意角度（順時針，如 37、12.5）；填 0 回到原方向</td></tr>
   <tr><td>複製</td><td>複製一份，錯開 1 m 擺放</td></tr>
   <tr><td>文字置中</td><td>把拖移過的圖形內文字放回圖形中央（文字已在中央時為灰色）</td></tr>
+  <tr><td>恢復文字</td><td>把這個圖形被刪除的文字與邊長數字全部恢復顯示</td></tr>
   <tr><td>刪除</td><td>刪除此物件</td></tr>
 </table>
 <h3>移動圖形內的文字</h3>
 <p>圖形內文字擋到線或想換位置時：<b>先點一下圖形選取它，再拖曳圖形內的文字</b>，就只會移動文字，圖形不動。（未選取時拖文字，會移動整個圖形。）之後移動或旋轉圖形，文字會跟著走。按「文字置中」可恢復。</p>
+<h3>自由角度旋轉</h3>
+<p>選取圖形後，上方會出現 <b>↻</b> 圓形把手，拖曳它就能以圖形中心旋轉，每 1° 對齊；按住 <kbd>Shift</kbd> 則每 15° 對齊。需要精確角度時，在屬性的「旋轉角度」直接輸入。旋轉不會改變邊長與面積，文字保持水平。</p>
+<div class="note">斜放的圖形要當「內部圖形」自動扣除面積時，請讓它稍微離開外圍圖形的邊。斜邊很難剛好貼齊，只要超出一點點就會被視為部分重疊而不扣除。擺好後請確認外圍圖形的面積。</div>
+<h3>縮放或刪除圖形的文字、邊長數字</h3>
+<ul>
+  <li><b>縮放</b>：在屬性的「圖形內文字大小 (%)」「邊長數字大小 (%)」輸入百分比，100 為原始大小。只影響這一個圖形。</li>
+  <li><b>刪除</b>：先點一下圖形選取它，再點要刪除的文字或數字（會變<b>橘色</b>），按 <kbd>Delete</kbd>。只會刪掉那一個，圖形不受影響。</li>
+  <li><b>恢復</b>：按「恢復文字」，或用復原（<kbd>Ctrl</kbd>+<kbd>Z</kbd>）。</li>
+</ul>
+<p>刪除文字只是不顯示，面積計算與列印左欄的算式都不變。編輯頂點使邊數改變時，被刪除的邊長數字會重新出現。</p>
 <h3>縮放與平移</h3>
 <ul>
   <li>滑鼠滾輪：以游標處為中心縮放；或按工具列 <b>−／＋</b>。</li>
@@ -215,7 +227,7 @@ figcaption{font-size:13px;color:var(--muted);margin-top:4px}
   <tr><td>點選頂點後按 <kbd>Delete</kbd></td><td>刪除該頂點（至少保留 3 點）</td></tr>
   <tr><td><kbd>Esc</kbd> 或點空白處</td><td>結束頂點編輯</td></tr>
 </table>
-<div class="note"><b>直角不規則形</b>的頂點編輯會維持直角：拖曳頂點時，相鄰兩條邊會跟著調整；拖曳邊中點的小方塊則是把整條邊平移（水平邊上下移、垂直邊左右移）。為了不產生斜邊，直角不規則形不能刪除單一頂點。</div>
+<div class="note"><b>直角不規則形</b>的頂點編輯會維持直角：拖曳頂點時，相鄰兩條邊會跟著調整；拖曳邊中點的小方塊則是把整條邊平移（水平邊上下移、垂直邊左右移）。為了不產生斜邊，直角不規則形不能刪除單一頂點。若已旋轉成斜角，編輯頂點時會改為一般的「不規則形」；要維持直角，請先把旋轉角度改回 0 再編輯。</div>
 <div class="note">範本圖形一旦新增或刪除頂點，就會轉成「不規則形」，列印時改為只列面積、不列算式。若拖成面積為 0 的形狀，系統會自動還原。</div>
 
 <h2 id="text">9. 文字標註</h2>
@@ -297,10 +309,11 @@ figcaption{font-size:13px;color:var(--muted);margin-top:4px}
   <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>復原</td></tr>
   <tr><td><kbd>Ctrl</kbd>+<kbd>C</kbd></td><td>複製選取的圖形或文字</td></tr>
   <tr><td><kbd>Ctrl</kbd>+<kbd>V</kbd></td><td>貼上（每次貼上往右下錯開 1 m）</td></tr>
-  <tr><td><kbd>Delete</kbd>／<kbd>Backspace</kbd></td><td>刪除選取物件；頂點編輯中刪除選取的頂點；繪製中刪除上一點</td></tr>
-  <tr><td><kbd>Esc</kbd></td><td>關閉參數窗 → 結束頂點編輯 → 取消不規則形繪製</td></tr>
+  <tr><td><kbd>Delete</kbd>／<kbd>Backspace</kbd></td><td>刪除選取物件；已點選圖形的文字或邊長數字（橘色）時只刪除該文字；頂點編輯中刪除選取的頂點；繪製中刪除上一點</td></tr>
+  <tr><td><kbd>Esc</kbd></td><td>取消點選的文字 → 關閉參數窗 → 結束頂點編輯 → 取消不規則形繪製</td></tr>
   <tr><td><kbd>Enter</kbd></td><td>完成不規則形繪製</td></tr>
   <tr><td><kbd>Shift</kbd>（繪製中）</td><td>鎖定水平／垂直</td></tr>
+  <tr><td><kbd>Shift</kbd>（旋轉中）</td><td>每 15° 對齊</td></tr>
   <tr><td>雙擊物件</td><td>開啟參數窗</td></tr>
   <tr><td>滑鼠滾輪</td><td>縮放畫面</td></tr>
 </table>
@@ -315,7 +328,7 @@ figcaption{font-size:13px;color:var(--muted);margin-top:4px}
 <h3>不規則形的面積怪怪的？</h3>
 <p>系統沒有檢查邊是否互相交叉。像「8」字形那樣邊交叉的形狀，算出的面積會是錯的，請避免畫出交叉的邊。</p>
 <h3>邊長數字和其他圖形重疊？</h3>
-<p>邊長數字固定標在各圖形的外側，兩個圖形相鄰時，共用邊的數字可能會重疊（例如上圖的 12 與 6）。可微調圖形位置，或以文字標註補充說明。</p>
+<p>邊長數字固定標在各圖形的外側，兩個圖形相鄰時，共用邊的數字可能會重疊（例如上圖的 12 與 6）。可把其中一個數字刪除或縮小（見第 7 節），或微調圖形位置。</p>
 
 <div class="dev">
 <h2 id="dev">16. 技術說明（維護人員）</h2>
@@ -334,7 +347,7 @@ figcaption{font-size:13px;color:var(--muted);margin-top:4px}
 </table>
 <p><code>doc</code> 結構：</p>
 <ul>
-  <li><code>shapes[]</code>：<code>{id, type, params, label, floor, fh, struct, x, y, rot, lx, ly}</code>，座標單位公尺；<code>floor</code> 即畫面上的「卡序」；<code>rot</code> 為 90° 旋轉次數 0–3；<code>lx/ly</code> 為圖形內文字的偏移。</li>
+  <li><code>shapes[]</code>：<code>{id, type, params, label, floor, fh, struct, x, y, rot, ang, lx, ly, tk, dk, hide}</code>，座標單位公尺；<code>floor</code> 即畫面上的「卡序」；<code>rot</code> 為 90° 旋轉次數 0–3，<code>ang</code> 為額外角度（總角度 = rot × 90 + ang）；<code>tk/dk</code> 為圖形內文字／邊長數字的縮放倍率；<code>hide</code> 為被刪除的文字代號；<code>lx/ly</code> 為圖形內文字的偏移。</li>
   <li><code>texts[]</code>：<code>{id, text, size, x, y}</code>。</li>
   <li><code>meta</code>：<code>taxNo, addr, drawer, date, scale</code>（列印比例 N）、<code>adjCols</code>（加減項目欄位）。</li>
   <li><code>nextId</code>：下一個物件編號。</li>

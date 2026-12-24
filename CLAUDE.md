@@ -39,12 +39,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **圖形登錄表 `SHAPES`**：每種圖形定義 `fields`（輸入欄位，`[key, 顯示名稱, 預設值]`；顯示名稱可改，key 不可改，否則舊存檔讀不到）、`pts(p)`（頂點）、`dims(p)`（尺寸標示 `[起點, 終點, 數值]`）。
 - 頂點必須是**畫面上的順時針**（shoelace 和為正）。`dimSVG()` 只畫數字（不畫尺寸線），放在行進方向的左手法線 `(dy, -dx)` 側，外推距離依文字半寬／半高計算；只有順時針時才會在圖形外側。不規則形（`poly`）完成繪製時，若方向相反會反轉。
-- `geom(sh)` 先以 90° 為單位旋轉（`rot` 0–3），再把外框左上角對齊到 `(sh.x, sh.y)`。面積與形心由 `centroid()`（shoelace）計算，所有圖形共用。
+- `geom(sh)` 先旋轉（總角度 = `rot` 0–3 × 90° + 選填的 `ang` 0–90°，順時針），再把外框左上角對齊到 `(sh.x, sh.y)`。面積與形心由 `centroid()`（shoelace）計算，所有圖形共用。
 - 新增圖形種類只需加一筆登錄（範本按鈕由 `SHAPES` 自動產生，順序即登錄順序），在 `validate()` 補檢查條件，並在 `FORMULA` 補列印算式（沒補就只列面積）。左右鏡像的版本是各自一筆登錄（`rtrap`／`ltrap`、`tri`／`ltri`），不是用參數切換。
 - `poly`（不規則形）與 `ortho`（直角不規則形）都以 `params.pts` 儲存、在畫布上逐點繪製，程式中以 `isFree(type)` 判斷，不會被 `toPoly()` 轉換。`ortho` 的每條邊必須水平或垂直：`drawPoint()` 一律鎖定水平/垂直，`orthoClose()` 在完成時補直角接回起點，頂點編輯走 `drag.ortho`（`'vertex'` 連動前後鄰點、`'edge'` 平移整條邊），放開時 `cleanPts()` 合併重疊與共線點；不允許刪除單一頂點。
 
 **文件模型 `doc`**：
-- `shapes: [{id, type, params, label, floor, fh, struct, x, y, rot, lx, ly}]`，`lx`／`ly` 是圖形內文字相對形心的偏移（m，選填，旋轉時跟著轉 90°），`struct` 為房屋構造代號（選填，選項見 `STRUCTS`，來源為附表二 PDF），畫布圖形內以 `C造` 顯示，`fh` 為樓高（m，選填），只在畫布圖形內以 `(H:3.2)` 顯示，`poly` 的 `params.pts` 是相對座標
+- `shapes: [{id, type, params, label, floor, fh, struct, x, y, rot, ang, lx, ly, tk, dk, hide}]`，`tk`／`dk` 是圖形內文字／邊長數字的縮放倍率（選填，1 不存），`hide` 是使用者刪除的文字代號（`label`／`floor`／`struct`／`area`／`fh`，或 `d`＋`dims` 索引；只影響顯示，不影響面積），`lx`／`ly` 是圖形內文字相對形心的偏移（m，選填，旋轉時跟著轉 90°），`struct` 為房屋構造代號（選填，選項見 `STRUCTS`，來源為附表二 PDF），畫布圖形內以 `C造` 顯示，`fh` 為樓高（m，選填），只在畫布圖形內以 `(H:3.2)` 顯示，`poly` 的 `params.pts` 是相對座標
 - `texts: [{id, text, size, x, y}]`，`size` 為公尺
 - `meta`（列印表頭，欄位見 `META`：`taxNo` 稅籍編號、`addr` 房屋坐落、`drawer` 繪製人員、`date` 繪製日期，都是自由文字；`scale` 列印比例）、`nextId`；`meta.adjCols = [{name, checks}]` 是「加減項目」表格的欄位（使用者自行新增，如 1A、1B），`checks` 為勾選的 `ADJ` 索引，最下列顯示 `R` + 勾選數 × 10。`ADJ` 只能在尾端新增，不可調整順序或刪除
 
@@ -60,9 +60,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 圖形內文字由 `shapeTextSVG()` 產生，包在 `<g data-label>` 內。圖形**已選取**時按住文字拖曳是 `drag.mode = 'label'`，只改 `lx`／`ly`；未選取時拖文字仍是移動圖形。屬性表單的「文字置中」清除偏移。內容依序為：標籤、卡序、`C造`、面積、`(H:)` 依序排列，沒填的略過，行距 1 m、字高 0.9 m。
 - 畫面上的比例尺由 `render()` 用 `miniBarSVG()` 畫進工具列的 `#barBox`（「圖面 xx × xx m」右邊），不壓在畫布上；PNG 匯出用 `scaleBarSVG()` 放在圖面下方的 `BAR_H` 區；列印用 `miniBarSVG()` 放在標題列（見下方列印說明）。
 
+**自由旋轉**：`setAngle(o, deg, base)` 以形心為中心旋轉，並連帶轉 `lx`／`ly`；拖曳把手（`rotOverlaySVG()`、`drag.mode = 'rotate'`）時 `base` 固定用起始狀態，避免誤差累積。斜角時 `x`／`y` 保留 4 位小數，轉回原角度才不會偏移。`setWorldPts()` 會把旋轉寫進頂點並將 `rot`／`ang` 歸零。`ortho` 帶 `ang` 時不再是水平垂直，頂點編輯以 `isOrtho()` 判斷，改走一般 `poly` 流程。
+
+**點選文字刪除**（`activeN`）：已選取的圖形上點 `[data-note]`（圖形內文字或邊長數字）即設定 `activeN` 並顯示橘色，Delete 把代號加進 `hide`。選取中圖形的邊長數字由 `contentSVG()` 畫在最上層才點得到。頂點增減或反向會改變邊的索引，要呼叫 `showDims()` 清掉 `hide` 內的邊長代號。
+
 **參數窗**（`popup`）：雙擊圖形或文字標註後在旁邊顯示的 `#popup`（`popup` 存物件 id，圖形與文字共用 `nextId` 所以不會撞號）。開啟時 `renderProps()` 把屬性表單畫進 `#popup` 而非左側 `#props`（兩處 id 相同，不可同時存在），關閉時 `placePopup()` 會清空它。左側「選取物件」區塊 `#propsSec` 只在有選取且參數窗未開啟時顯示，沒選取時整塊隱藏。頂點編輯由屬性表單的「編輯頂點」按鈕進入。文字標註的輸入框旁有 `arrowBtns()` 產生的箭頭按鈕，點擊時插入游標處並觸發 `input` 事件以沿用既有存檔流程。
 
-**快捷鍵**（`document` 的 `keydown`，焦點在輸入框時一律不攔截）：Ctrl+Z 復原、Ctrl+C／V 複製貼上選取物件（`clip` 存複製當下的 JSON，每次貼上錯開 1 m）、Delete 刪除、Esc 依序關閉參數窗／結束頂點編輯。
+**快捷鍵**（`document` 的 `keydown`，焦點在輸入框時一律不攔截）：Ctrl+Z 復原、Ctrl+C／V 複製貼上選取物件（`clip` 存複製當下的 JSON，每次貼上錯開 1 m）、Delete 刪除（有 `activeN` 時只刪該文字）、Esc 依序取消點選的文字／關閉參數窗／結束頂點編輯。
 
 **頂點編輯**（`editing`、`activeV`）：
 - 範本圖形拖曳頂點是**等比例縮放**：以離拖曳點最遠的頂點為錨點，所有 `params` 乘上同一倍率（滑鼠在「錨點→原頂點」方向的投影比例，下限 0.05），型別不變。

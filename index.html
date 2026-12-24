@@ -26,6 +26,8 @@ html,body{margin:0;height:100%;font-family:"Microsoft JhengHei","Noto Sans TC",s
 #svg.drawing{cursor:crosshair}
 #drawHint{position:absolute;top:30px;left:34px;right:12px;background:var(--navy);color:#fff;padding:8px 12px;border-radius:6px;font-size:13px;pointer-events:none;z-index:1}
 #svg [data-sel],#svg [data-vertex],#svg [data-mid]{cursor:move}
+#svg [data-dim]{cursor:pointer}
+#svg [data-rot]{cursor:grab}
 .arrows{display:flex;flex-wrap:wrap;gap:4px}
 .arrows .btn{padding:2px 8px;font-size:16px}
 .adj{border-collapse:collapse;font-size:14px;width:100%}
@@ -165,7 +167,7 @@ input,select{font:inherit;font-size:15px;padding:7px 9px;border:1px solid var(--
 
 <script>
 // 版本資訊：每次發佈（push 到 main）前更新，並在 CHANGELOG.md 補一筆
-const VERSION = '3.5.0', VERSION_DATE = '2026-12-08';
+const VERSION = '3.6.0', VERSION_DATE = '2026-12-24';
 const BASE = 40;           // 100% 時每公尺的像素
 const RULER = 22;           // 刻度尺寬度 (px)
 const STORE = 'hougraph-v1';
@@ -262,6 +264,7 @@ let drag = null;
 let drawing = null;         // 不規則形繪製中：{pts, cur, label, floor}
 let editing = null;         // 頂點編輯中的圖形 id
 let activeV = null;         // 頂點編輯中被點選的頂點索引
+let activeN = null;         // 選取圖形中被點選的文字：'d0'、'd1'…（邊長數字索引）或 label/floor/struct/area/fh
 let popup = null;           // 雙擊開啟參數窗的圖形 id
 let clip = null;           // Ctrl+C 複製的物件：{kind, json, n}（n 為已貼上次數，決定錯開距離）
 let lastTap = null;        // 自行判斷雙擊用（畫面重繪會讓瀏覽器的 dblclick 失效）
@@ -289,7 +292,8 @@ const findObj = sel => sel && (sel.kind === 'shape' ? doc.shapes : doc.texts).fi
 // ---- 幾何 ----
 function geom(sh) {
   const d = SHAPES[sh.type];
-  const rot = q => { let [x, y] = q; for (let i = 0; i < sh.rot; i++) [x, y] = [-y, x]; return [x, y]; };
+  const t = (sh.ang || 0) * Math.PI / 180, cos = Math.cos(t), sin = Math.sin(t);   // 總角度 = rot × 90° + ang（順時針）
+  const rot = q => { let [x, y] = q; for (let i = 0; i < sh.rot; i++) [x, y] = [-y, x]; return sh.ang ? [x * cos - y * sin, x * sin + y * cos] : [x, y]; };
   const P = d.pts(sh.params).map(rot);
   const mx = Math.min(...P.map(q => q[0])), my = Math.min(...P.map(q => q[1]));
   const T = q => [q[0] - mx + sh.x, q[1] - my + sh.y];
@@ -300,6 +304,23 @@ function centroid(P) {
   P.forEach(([x0, y0], i) => { const [x1, y1] = P[(i + 1) % P.length]; const c = x0 * y1 - x1 * y0; A += c; cx += (x0 + x1) * c; cy += (y0 + y1) * c; });
   A /= 2;
   return { x: cx / (6 * A), y: cy / (6 * A), area: Math.abs(A) };
+}
+// ---- 自由角度旋轉：以形心為中心，圖形內文字的偏移跟著轉 ----
+const angOf = o => o.rot * 90 + (o.ang || 0);
+const rotBase = o => { const c = centroid(geom(o).pts); return { cx: c.x, cy: c.y, deg: angOf(o), lx: o.lx || 0, ly: o.ly || 0 }; };
+function setAngle(o, deg, b = rotBase(o)) {   // b：旋轉前的狀態；拖曳時固定用起始狀態計算，避免誤差累積
+  deg = +(((deg % 360) + 360) % 360).toFixed(2) % 360;
+  o.rot = Math.floor(deg / 90);
+  const ang = +(deg - o.rot * 90).toFixed(2);
+  if (ang) o.ang = ang; else delete o.ang;
+  o.x = 0; o.y = 0;
+  const c = centroid(geom(o).pts), rd = v => +v.toFixed(ang ? 4 : 2);   // 斜角時保留 4 位小數，多次旋轉後轉回原角度才不會偏移
+  o.x = rd(b.cx - c.x); o.y = rd(b.cy - c.y);
+  if (b.lx || b.ly) {
+    const t = (deg - b.deg) * Math.PI / 180, cos = Math.cos(t), sin = Math.sin(t);
+    o.lx = +(b.lx * cos - b.ly * sin).toFixed(2); o.ly = +(b.lx * sin + b.ly * cos).toFixed(2);
+  }
+  if (isOut(objBox(o, 'shape'))) clampIn(o, 'shape');
 }
 // ---- 內含圖形扣除：A 完全在 B 內（貼邊也算）且面積比 B 小，B 的面積自動扣掉 A；只扣直接包住的那一層 ----
 // 部分重疊視為拖拉時疊到，不影響計算
@@ -340,43 +361,47 @@ const holeSub = (hm, sh) => hm.get(sh.id).reduce((s, h) => s + h.area, 0);
 
 // ---- 繪製（世界座標，單位 m）----
 const NS = 'vector-effect="non-scaling-stroke"';
-function dimSVG(a, b, v) {
+function dimSVG(a, b, v, z = 1, attr = '', col = '#1e293b') {   // z：邊長數字縮放倍率
   const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy);
   if (L < 1e-6) return '';
   const nx = dy / L, ny = -dx / L;
   // 只標數字（不畫尺寸線）；文字中心外推距離依文字半寬／半高與法線方向計算，避免壓到圖形邊
-  const fs = 0.96 * txtK(), t = fmt(v), k = 0.15 * txtK() + Math.abs(nx) * t.length * fs * 0.3 + Math.abs(ny) * fs * 0.5;
+  const fs = 0.96 * txtK() * z, t = fmt(v), k = 0.15 * txtK() + Math.abs(nx) * t.length * fs * 0.3 + Math.abs(ny) * fs * 0.5;
   const mx = (a[0] + b[0]) / 2 + nx * k, my = (a[1] + b[1]) / 2 + ny * k;
-  return `<text x="${mx}" y="${my}" font-size="${fs}" text-anchor="middle" dominant-baseline="central" fill="#1e293b">${t}</text>`;
+  return `<text x="${mx}" y="${my}" font-size="${fs}" text-anchor="middle" dominant-baseline="central" fill="${col}"${attr}>${t}</text>`;
 }
 // 圖形內文字：標籤、卡序、構造代號（如 J造）、面積、樓高（有才顯示），以形心＋偏移 (lx, ly) 為中心上下排列，行距 1 m
-function shapeTextSVG(sh, c) {
+const isHid = (sh, key) => (sh.hide || []).includes(key);   // 使用者刪除（隱藏）的文字，不影響面積計算
+function shapeTextSVG(sh, c, on) {
   c = { x: c.x + (sh.lx || 0), y: c.y + (sh.ly || 0), area: c.area };
   const lines = [];
-  if (sh.label) lines.push([esc(sh.label), '#1e3050']);
-  if (sh.floor) lines.push([esc(sh.floor), '#1e3050']);
-  if (sh.struct) lines.push([`${sh.struct}造`, '#1e3050']);
-  lines.push([`${c.area.toFixed(2)} m²`, '#64748b']);
-  if (sh.fh) lines.push([`(H:${fmt(sh.fh)})`, '#64748b']);
-  const z = txtK();   // 字高 0.9 m、行距 1 m（1:200 基準）
-  return `<g data-label="${sh.id}">` + lines.map(([t, col], i) => `<text x="${c.x}" y="${c.y + (i - (lines.length - 1) / 2) * z}" font-size="${0.9 * z}" text-anchor="middle" dominant-baseline="central" fill="${col}">${t}</text>`).join('') + `</g>`;
+  const add = (key, t, col) => { if (!isHid(sh, key)) lines.push([t, on && activeN === key ? '#f59e0b' : col, key]); };
+  if (sh.label) add('label', esc(sh.label), '#1e3050');
+  if (sh.floor) add('floor', esc(sh.floor), '#1e3050');
+  if (sh.struct) add('struct', `${sh.struct}造`, '#1e3050');
+  add('area', `${c.area.toFixed(2)} m²`, '#64748b');
+  if (sh.fh) add('fh', `(H:${fmt(sh.fh)})`, '#64748b');
+  const z = txtK() * (sh.tk || 1);   // 字高 0.9 m、行距 1 m（1:200 基準），tk 為使用者設定的縮放倍率
+  return `<g data-label="${sh.id}">` + lines.map(([t, col, key], i) => `<text data-note="${key}" x="${c.x}" y="${c.y + (i - (lines.length - 1) / 2) * z}" font-size="${0.9 * z}" text-anchor="middle" dominant-baseline="central" fill="${col}">${t}</text>`).join('') + `</g>`;
 }
 function contentSVG(showSel) {
-  let out = '';
+  let out = '', top = '';
   const hm = holeMap();
   for (const sh of doc.shapes) {
     const g = geom(sh), c0 = centroid(g.pts), c = { ...c0, area: c0.area - holeSub(hm, sh) };   // 圖形內顯示淨面積
     const on = showSel && selected && selected.kind === 'shape' && selected.id === sh.id;
     out += `<g data-sel="shape" data-id="${sh.id}">`
       + `<polygon points="${g.pts.join(' ')}" fill="${on ? 'rgba(37,99,235,.08)' : 'rgba(255,255,255,.01)'}" stroke="${on ? '#2563eb' : '#1e3050'}" stroke-width="${on ? 3 : 2}" ${NS}/>`
-      + shapeTextSVG(sh, c)
-      + `</g><g pointer-events="none">${g.dims.map(d => dimSVG(...d)).join('')}</g>`;
+      + shapeTextSVG(sh, c, on) + `</g>`;
+    const dims = g.dims.map((d, i) => isHid(sh, 'd' + i) ? '' : dimSVG(...d, sh.dk, ` data-note="d${i}" data-dim`, on && activeN === 'd' + i ? '#f59e0b' : undefined)).join('');
+    if (on) top = `<g data-sel="shape" data-id="${sh.id}">${dims}</g>`;   // 選取中的邊長數字可點選，畫在最上層避免被相鄰圖形擋住
+    else out += `<g pointer-events="none">${dims}</g>`;
   }
   for (const t of doc.texts) {
     const on = showSel && selected && selected.kind === 'text' && selected.id === t.id;
     out += `<text data-sel="text" data-id="${t.id}" x="${t.x}" y="${t.y}" font-size="${t.size * txtK()}" text-anchor="middle" dominant-baseline="central" fill="${on ? '#2563eb' : '#1e3050'}">${esc(t.text)}</text>`;
   }
-  return out;
+  return out + top;
 }
 function gridDefs(s, id, g = 2) {
   // 一大格 g 公尺、分 5 小格；預設 2 m，對應紙本表單 1:200 時一大格 1 cm（列印 1:400 時傳 4）
@@ -431,7 +456,7 @@ function rulersSVG(W, H) {
 // 物件外框 (m)；文字以字數估寬，與 placePopup 相同
 function objBox(o, kind) {
   if (kind === 'text') { const sz = o.size * txtK(), hw = o.text.length * sz * 0.3; return { minX: o.x - hw, maxX: o.x + hw, minY: o.y - sz / 2, maxY: o.y + sz / 2 }; }
-  const P = geom(o).pts, xs = P.map(q => q[0]), ys = P.map(q => q[1]), d = 1.2 * txtK();   // d：外側尺寸數字佔用的寬度，避免貼邊時被裁掉
+  const P = geom(o).pts, xs = P.map(q => q[0]), ys = P.map(q => q[1]), d = 1.2 * txtK() * (o.dk || 1);   // d：外側尺寸數字佔用的寬度，避免貼邊時被裁掉
   return { minX: Math.min(...xs) - d, maxX: Math.max(...xs) + d, minY: Math.min(...ys) - d, maxY: Math.max(...ys) + d };
 }
 // 把物件推回圖面內（比圖面大時對齊左上）
@@ -463,7 +488,7 @@ function render() {
     + `<g transform="translate(${tx},${ty}) scale(${s})" font-family="Microsoft JhengHei,Noto Sans TC,sans-serif">`
     + `<rect x="${x0}" y="${y0}" width="${W / s}" height="${H / s}" fill="#e5e7eb"/>`
     + `<rect width="${pw}" height="${ph}" fill="#fff"/><rect width="${pw}" height="${ph}" fill="url(#g)" stroke="#7aa33a" stroke-width="2" ${NS}/>`
-    + `${contentSVG(true)}${editOverlaySVG()}${drawOverlaySVG()}</g>`
+    + `${contentSVG(true)}${editOverlaySVG()}${rotOverlaySVG()}${drawOverlaySVG()}</g>`
     + rulersSVG(W, H);
   $('#barBox').innerHTML = miniBarSVG(s);   // 畫面比例尺放在工具列「圖面 xx × xx m」右邊，不壓到畫布
   $('#zoomPct').textContent = Math.round(s / BASE * 100) + '%';
@@ -575,7 +600,7 @@ $('#txtBtn').addEventListener('click', () => {
 
 // ---- 選取物件屬性（左側／參數窗）----
 function select(sel) {
-  selected = sel;
+  selected = sel; activeN = null;
   if (!sel || sel.kind !== 'shape' || sel.id !== editing) { editing = null; activeV = null; }
   if (!sel || sel.id !== popup) popup = null;
   updateDrawHint(); renderProps(); render();
@@ -597,10 +622,14 @@ function renderProps() {
       + `<label>卡序<input id="propFloor" list="floorList" value="${esc(o.floor || '')}"></label>`
       + `<label>樓高 (m)<input id="propFH" type="number" step="0.1" value="${o.fh || ''}"></label>`
       + `<label class="full">房屋構造<select id="propStruct">${structOpts(o.struct)}</select></label>`
-      + `<label class="full">標籤文字<input id="propLabel" value="${esc(o.label)}"></label></div>`
-      + `<p class="hint" id="propArea"></p><p class="hint">拖曳圖形內的文字可調整文字位置</p><p class="err" id="propErr"></p>`
+      + `<label class="full">標籤文字<input id="propLabel" value="${esc(o.label)}"></label>`
+      + `<label>圖形內文字大小 (%)<input id="propTk" type="number" step="10" min="10" value="${Math.round((o.tk || 1) * 100)}"></label>`
+      + `<label>邊長數字大小 (%)<input id="propDk" type="number" step="10" min="10" value="${Math.round((o.dk || 1) * 100)}"></label>`
+      + `<label>旋轉角度 (°)<input id="propAng" type="number" step="1" value="${fmt(angOf(o))}"></label></div>`
+      + `<p class="hint" id="propArea"></p><p class="hint">拖曳圖形內的文字可調整位置；點選文字或邊長數字（變橘色）後按 Delete 可刪除</p><p class="err" id="propErr"></p>`
       + `<div class="row"><button class="btn" id="vtxBtn">編輯頂點</button><button class="btn" id="rotBtn">旋轉 90°</button><button class="btn" id="dupBtn">複製</button>`
-      + `<button class="btn" id="lblReset"${o.lx || o.ly ? '' : ' disabled title="文字已在圖形中央"'}>文字置中</button><button class="btn danger" id="delBtn">刪除</button></div>`;
+      + `<button class="btn" id="lblReset"${o.lx || o.ly ? '' : ' disabled title="文字已在圖形中央"'}>文字置中</button>`
+      + `<button class="btn" id="noteReset"${(o.hide || []).length ? '' : ' disabled title="沒有被刪除的文字"'}>恢復文字</button><button class="btn danger" id="delBtn">刪除</button></div>`;
     const showArea = () => {
       const a = centroid(geom(o).pts).area, sub = holeSub(holeMap(), o);
       $('#propArea').textContent = `面積：${(a - sub).toFixed(2)} m²` + (sub ? `（${a.toFixed(2)} 扣除內部圖形 ${sub.toFixed(2)}）` : '');
@@ -611,6 +640,12 @@ function renderProps() {
       else if (e.target.id === 'propFloor') o.floor = e.target.value.trim();
       else if (e.target.id === 'propStruct') { if (e.target.value) o.struct = e.target.value; else delete o.struct; }
       else if (e.target.id === 'propFH') { const v = parseFloat(e.target.value); if (v > 0) o.fh = v; else delete o.fh; }
+      else if (e.target.id === 'propTk' || e.target.id === 'propDk') {
+        const v = parseFloat(e.target.value) / 100, k = e.target.id === 'propTk' ? 'tk' : 'dk';
+        if (!(v > 0)) return;
+        if (v === 1) delete o[k]; else o[k] = v;
+      }
+      else if (e.target.id === 'propAng') { const v = parseFloat(e.target.value); if (!Number.isFinite(v)) return; setAngle(o, v); }
       else {
         const p = readFields($('#propFields')), err = validate(o.type, p);
         $('#propErr').textContent = err; if (err) return;
@@ -621,10 +656,11 @@ function renderProps() {
     $('#rotBtn').onclick = () => {   // 文字偏移跟著旋轉 90°（與 geom 的旋轉方向相同）
       o.rot = (o.rot + 1) % 4;
       if (o.lx || o.ly) [o.lx, o.ly] = [+(-(o.ly || 0)).toFixed(2), +(o.lx || 0).toFixed(2)];
-      render(); save();
+      renderProps(); render(); save();
     };
     $('#lblReset').onclick =() => { delete o.lx; delete o.ly; renderProps(); render(); save(); };
-    $('#vtxBtn').onclick = () => { popup = null; editing = o.id; activeV = null; renderProps(); updateDrawHint(); render(); };
+    $('#noteReset').onclick = () => { delete o.hide; renderProps(); render(); save(); };
+    $('#vtxBtn').onclick = () => { popup = null; editing = o.id; activeV = null; activeN = null; renderProps(); updateDrawHint(); render(); };
     $('#dupBtn').onclick = () => {
       const c = { ...structuredClone(o), id: doc.nextId++, x: o.x + 1, y: o.y + 1 };
       clampIn(c, 'shape');
@@ -683,7 +719,7 @@ function updateDrawHint() {
   h.hidden = !drawing && editing === null; svg.classList.toggle('drawing', !!drawing);
   if (drawing && drawing.type === 'ortho') h.textContent = `繪製直角不規則形：已 ${drawing.pts.length} 點｜每條線自動鎖定水平/垂直・點回起點／雙擊／Enter 完成（未對齊起點時自動補直角，灰色虛線為預覽）・Backspace 刪上一點・Esc 取消`;
   else if (drawing) h.textContent = `繪製不規則形：已 ${drawing.pts.length} 點｜點擊加入頂點・點回起點／雙擊／Enter 完成・Backspace 刪上一點・Esc 取消・按住 Shift 鎖定水平/垂直`;
-  else if (editing !== null && (doc.shapes.find(o => o.id === editing) || {}).type === 'ortho')
+  else if (editing !== null && isOrtho(doc.shapes.find(o => o.id === editing) || {}))
     h.textContent = '頂點編輯（直角）：拖曳圓點移動頂點，相鄰兩邊跟著調整維持直角・拖曳邊中點的小方塊平移整條邊・Esc／點空白處 結束';
   else if (editing !== null) h.textContent = '頂點編輯：拖曳圓點改變形狀（範本圖形為等比例縮放）・拖曳邊中點的小方塊新增頂點・點選頂點後按 Delete 刪除・Esc／點空白處 結束';
 }
@@ -733,12 +769,17 @@ function finishDrawing() {
 
 // ---- 頂點編輯（雙擊圖形進入）----
 const signedArea = P => P.reduce((A, [x0, y0], i) => { const [x1, y1] = P[(i + 1) % P.length]; return A + x0 * y1 - x1 * y0; }, 0) / 2;
+const isOrtho = sh => sh.type === 'ortho' && !sh.ang;   // 轉成斜角的直角形，頂點編輯時當一般不規則形處理
+// 頂點增減或反向後邊的索引會變，已刪除的邊長數字無法對應，全部恢復顯示
+function showDims(sh) { if (sh.hide) { sh.hide = sh.hide.filter(k => !/^d\d/.test(k)); if (!sh.hide.length) delete sh.hide; } }
+// 寫入世界座標：旋轉結果已含在 W 內，角度歸零；保留 4 位小數，斜角圖形的邊長與面積才不會因捨入而改變
 function setWorldPts(sh, W) {
+  sh.rot = 0; delete sh.ang;
   const mx = Math.min(...W.map(q => q[0])), my = Math.min(...W.map(q => q[1]));
-  sh.params = { pts: W.map(q => [+(q[0] - mx).toFixed(2), +(q[1] - my).toFixed(2)]) }; sh.x = mx; sh.y = my;
+  sh.params = { pts: W.map(q => [+(q[0] - mx).toFixed(4), +(q[1] - my).toFixed(4)]) }; sh.x = mx; sh.y = my;
 }
 // 範本圖形一旦改動頂點即轉為不規則形（頂點順序沿用 geom，索引不變）
-function toPoly(sh) { if (!isFree(sh.type)) { const W = geom(sh).pts; sh.type = 'poly'; sh.rot = 0; setWorldPts(sh, W); } }
+function toPoly(sh) { if (!isFree(sh.type) || (sh.type === 'ortho' && sh.ang)) { const W = geom(sh).pts; if (!isFree(sh.type)) showDims(sh); sh.type = 'poly'; setWorldPts(sh, W); } }
 function editOverlaySVG() {
   const sh = doc.shapes.find(o => o.id === editing);
   if (!sh) return '';
@@ -753,6 +794,22 @@ function editOverlaySVG() {
   return `<g>${out}</g>`;
 }
 
+// 旋轉把手：選取圖形時顯示在形心正上方；拖曳中依起始位置繞形心轉，跟著滑鼠走
+function rotOverlaySVG() {
+  const sh = selected && selected.kind === 'shape' && editing === null && !drawing && findObj(selected);
+  if (!sh) return '';
+  const s = view.s, d = drag && drag.mode === 'rotate' ? drag : null;
+  let c, h;
+  if (d) {
+    const t = (angOf(sh) - d.base.deg) * Math.PI / 180;
+    c = { x: d.base.cx, y: d.base.cy }; h = [c.x + d.r * Math.sin(t), c.y - d.r * Math.cos(t)];
+  } else { c = centroid(geom(sh).pts); h = [c.x, objBox(sh, 'shape').minY - 6 / s]; }
+  return `<g>` + (d ? `<line x1="${c.x}" y1="${c.y}" x2="${h[0]}" y2="${h[1]}" stroke="#2563eb" stroke-width="1.5" stroke-dasharray="4 4" ${NS}/>`
+      + `<text x="${h[0] + 14 / s}" y="${h[1]}" font-size="${14 / s}" dominant-baseline="central" fill="#2563eb" stroke="#fff" stroke-width="${3 / s}" paint-order="stroke">${fmt(angOf(sh))}°</text>` : '')
+    + `<circle data-rot cx="${h[0]}" cy="${h[1]}" r="${8 / s}" fill="#fff" stroke="#2563eb" stroke-width="${2 / s}"><title>拖曳旋轉（按住 Shift 每 15°）</title></circle>`
+    + `<text x="${h[0]}" y="${h[1]}" font-size="${12 / s}" text-anchor="middle" dominant-baseline="central" fill="#2563eb" pointer-events="none">↻</text></g>`;
+}
+
 // ---- 畫布互動 ----
 const toWorld = e => { const r = svg.getBoundingClientRect(); return { x: (e.clientX - r.left - view.tx) / view.s, y: (e.clientY - r.top - view.ty) / view.s }; };
 svg.addEventListener('pointerdown', e => {
@@ -765,11 +822,18 @@ svg.addEventListener('pointerdown', e => {
     updateDrawHint(); render();
     return;
   }
+  if (e.target.closest('[data-rot]') && e.button === 0) {
+    const o = findObj(selected), base = rotBase(o), w = toWorld(e);
+    drag = { mode: 'rotate', o, base, a0: Math.atan2(w.y - base.cy, w.x - base.cx), r: base.cy - (objBox(o, 'shape').minY - 6 / view.s), moved: false };
+    svg.setPointerCapture(e.pointerId); e.preventDefault();
+    return;
+  }
   const hv = e.target.closest('[data-vertex],[data-mid]');
   if (hv && e.button === 0) {
+    activeN = null;
     const sh = doc.shapes.find(o => o.id === editing);
     let i = +(hv.dataset.vertex ?? hv.dataset.mid);
-    if (sh.type === 'ortho') {                  // 直角形：拖頂點時相鄰兩邊跟著調整，拖邊中點則平移整條邊
+    if (isOrtho(sh)) {                  // 直角形：拖頂點時相鄰兩邊跟著調整，拖邊中點則平移整條邊
       activeV = hv.dataset.mid !== undefined ? null : i;
       drag = { mode: 'vertex', sh, i, ortho: hv.dataset.mid !== undefined ? 'edge' : 'vertex', W0: geom(sh).pts, orig: JSON.stringify(sh), moved: false };
       render();
@@ -780,7 +844,7 @@ svg.addEventListener('pointerdown', e => {
       toPoly(sh);
       const W = geom(sh).pts, a = W[i], b = W[(i + 1) % W.length];
       W.splice(++i, 0, [snap((a[0] + b[0]) / 2), snap((a[1] + b[1]) / 2)]);
-      setWorldPts(sh, W);
+      setWorldPts(sh, W); showDims(sh);
     }
     let sc = null;
     if (!isFree(sh.type)) {                     // 範本圖形：以離拖曳點最遠的頂點為錨點，等比例縮放
@@ -807,6 +871,13 @@ svg.addEventListener('pointerdown', e => {
     }
     const already = selected && selected.kind === sel.kind && selected.id === sel.id;
     if (!already) select(sel);
+    else {                                        // 已選取的圖形：點文字或邊長數字＝選取該文字（橘色），按 Delete 刪除
+      const note = e.target.closest('[data-note]');
+      activeN = note ? note.dataset.note : null;
+      if (note) { activeV = null; document.activeElement.blur(); }   // 焦點留在輸入框時 Delete 不會作用在畫布
+      render();
+      if (note && note.dataset.dim !== undefined) { e.preventDefault(); return; }
+    }
     if (already && sel.kind === 'shape' && e.target.closest('[data-label]'))   // 已選取的圖形：拖文字只移動文字
       drag = { mode: 'label', o, sx: w.x, sy: w.y, ox: o.lx || 0, oy: o.ly || 0, moved: false };
     else drag = { mode: 'move', o, kind: sel.kind, sx: w.x, sy: w.y, ox: o.x, oy: o.y, moved: false };
@@ -825,6 +896,10 @@ svg.addEventListener('pointermove', e => {
     const w = toWorld(e);
     drag.o.x = snap(drag.ox + w.x - drag.sx); drag.o.y = snap(drag.oy + w.y - drag.sy); drag.moved = true;
     clampIn(drag.o, drag.kind);                 // 不可拖出圖面
+  } else if (drag.mode === 'rotate') {          // 每 1° 吸附，按住 Shift 每 15°
+    const w = toWorld(e), b = drag.base, st = e.shiftKey ? 15 : 1;
+    const deg = b.deg + (Math.atan2(w.y - b.cy, w.x - b.cx) - drag.a0) * 180 / Math.PI;
+    setAngle(drag.o, Math.round(deg / st) * st, b); drag.moved = true;
   } else if (drag.mode === 'label') {
     const w = toWorld(e);
     drag.o.lx = snap(drag.ox + w.x - drag.sx); drag.o.ly = snap(drag.oy + w.y - drag.sy); drag.moved = true;
@@ -859,17 +934,18 @@ svg.addEventListener('pointermove', e => {
   render();
 });
 const endDrag = () => {
+  if (drag && drag.mode === 'rotate') { const m = drag.moved; drag = null; if (m) save(); renderProps(); render(); return; }
   if (drag && (drag.mode === 'move' || drag.mode === 'label') && drag.moved) { save(); if (drag.mode === 'label') renderProps(); }
   if (drag && drag.mode === 'vertex' && drag.moved) {
     const sh = drag.sh;
     if (drag.ortho) {                           // 直角形：合併拖成重疊的頂點與共線點
       const W = geom(sh).pts, C = cleanPts(W);
-      if (C.length !== W.length) { setWorldPts(sh, C.length >= 3 ? C : W); activeV = null; }
+      if (C.length !== W.length) { setWorldPts(sh, C.length >= 3 ? C : W); showDims(sh); activeV = null; }
     }
     const A = signedArea(geom(sh).pts);
     if (Math.abs(A) < 1e-6) Object.assign(sh, JSON.parse(drag.orig));   // 拉成面積 0 則還原
     else if (A < 0) {                                                    // 維持順時針，尺寸線才在外側
-      const W = geom(sh).pts.reverse(); setWorldPts(sh, W); activeV = W.length - 1 - activeV;
+      const W = geom(sh).pts.reverse(); setWorldPts(sh, W); showDims(sh); activeV = W.length - 1 - activeV;
     }
     save(); renderProps(); render();
   }
@@ -916,13 +992,22 @@ document.addEventListener('keydown', e => {
     select({ kind: clip.kind, id: o.id }); save();
     return;
   }
+  if (activeN !== null && findObj(selected)) {   // 已點選圖形的某個文字：Delete 只刪該文字，不刪圖形
+    if (e.key === 'Escape') { activeN = null; render(); return; }
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault();
+      const o = findObj(selected); o.hide = [...(o.hide || []), activeN]; activeN = null;
+      renderProps(); render(); save();
+      return;
+    }
+  }
   if (popup !== null && e.key === 'Escape') { popup = null; renderProps(); render(); return; }
   if (editing !== null && e.key === 'Escape') { editing = null; activeV = null; updateDrawHint(); render(); return; }
   if (editing !== null && activeV !== null && (e.key === 'Delete' || e.key === 'Backspace')) {
     e.preventDefault();
     const sh = doc.shapes.find(o => o.id === editing), W = geom(sh).pts;
-    if (W.length <= 3 || sh.type === 'ortho') return;   // 至少保留 3 個頂點；直角形刪單一頂點會產生斜邊，不允許
-    toPoly(sh); W.splice(activeV, 1); setWorldPts(sh, W); activeV = null;
+    if (W.length <= 3 || isOrtho(sh)) return;   // 至少保留 3 個頂點；直角形刪單一頂點會產生斜邊，不允許
+    toPoly(sh); W.splice(activeV, 1); setWorldPts(sh, W); showDims(sh); activeV = null;
     save(); renderProps(); render();
     return;
   }
